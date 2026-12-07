@@ -23,6 +23,7 @@ import AccordionBody from '../components/AccordionBody'
 import SchoolLogo from '../components/SchoolLogo'
 import { applyTheme } from '../utils/themeInitializer'
 import { resolveSettingsCampus, picksCampusInHeader, canEditFees, canResetFees } from '../utils/settingsCampus'
+import { frameworksInUse, changedLockedFrameworks } from '../utils/schoolYearLock'
 import WorkflowConfigTab from '../components/settings/WorkflowConfigTab'
 import RolePermissionsTab from '../components/settings/RolePermissionsTab'
 import { getGradingFrameworks, saveGradingFrameworks, DEFAULT_TRANSMUTATION_TABLE, DEFAULT_GRADING_FRAMEWORKS, getCollegeGradingFrameworks, saveCollegeGradingFrameworks, DEFAULT_COLLEGE_GRADING_FRAMEWORKS } from '../engines/gradingEngine'
@@ -1655,6 +1656,20 @@ export default function Settings() {
           {(canManageBasicEd || canManageCollege) && (() => {
             const activeFramework = editFrameworks.find(f => f.id === activeFrameworkId) || editFrameworks[0]
             const activeCollegeFramework = editCollegeFrameworks.find(f => f.id === activeCollegeFrameworkId) || editCollegeFrameworks[0]
+            // A framework used by a school year that has started (any campus) is view-only
+            // (utils/schoolYearLock.js). Changes go into a duplicate assigned to a future year.
+            const inUse = frameworksInUse({ campuses, schoolWideYears: schoolWideSchoolYears, campusSchoolYears })
+            const basicLockedBy   = activeFramework ? inUse.basic[activeFramework.id] : null
+            const collegeLockedBy = activeCollegeFramework ? inUse.college[activeCollegeFramework.id] : null
+            const lockNotice = (where) => (
+              <div className="flex items-start gap-2 p-3 mb-4 rounded-xl border border-[var(--color-warning-border)] bg-[var(--color-warning-light)] text-xs text-[var(--color-warning-text)]">
+                <Lock className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                <span>
+                  <strong>View only.</strong> Used by a school year that has started: {where.join(', ')}.
+                  It can't be edited or deleted. To change it, use Duplicate as New Framework and assign the copy to a future school year.
+                </span>
+              </div>
+            )
 
             const updateFramework = (updater) => {
               setEditFrameworks(prev => prev.map(f => f.id === activeFramework.id ? updater({ ...f, subjectGroups: f.subjectGroups.map(g => ({ ...g, weights: { ...g.weights } })) }) : f))
@@ -1710,12 +1725,15 @@ export default function Settings() {
                 ))}
               </div>
 
+              {basicLockedBy && lockNotice(basicLockedBy)}
+
+              <fieldset disabled={!!basicLockedBy} className="min-w-0 border-0 p-0 m-0 disabled:opacity-70">
               {/* Label + delete */}
               <div className="flex items-center gap-3 mb-4">
                 <input value={activeFramework.label}
                   onChange={e => updateFramework(f => ({ ...f, label: e.target.value }))}
                   className="flex-1 px-3 py-2 text-sm font-semibold border border-[var(--color-border)] rounded-lg bg-[var(--color-bg-subtle)] text-[var(--color-text-primary)] outline-none focus:ring-2 focus:ring-primary" />
-                {editFrameworks.length > 1 && (
+                {editFrameworks.length > 1 && !basicLockedBy && (
                   <button onClick={() => setConfirmDialog({
                     title: 'Delete Grading Framework?',
                     message: `Delete "${activeFramework.label}"? School years using it will need to be reassigned.`,
@@ -1862,9 +1880,15 @@ export default function Settings() {
                   </>
                 )}
               </div>
+              </fieldset>
 
               <div className="flex justify-end mt-5 pt-4 border-t border-[var(--color-border)]">
                 <button onClick={() => {
+                  const lockedChanged = changedLockedFrameworks(getGradingFrameworks(), editFrameworks, inUse.basic)
+                  if (lockedChanged.length) {
+                    addToast(`Not saved: ${lockedChanged.join(', ')} is used by a school year that has started and can't change.`, 'error')
+                    return
+                  }
                   saveGradingFrameworks(editFrameworks)
                   setFrameworksSaved(true)
                   setTimeout(() => setFrameworksSaved(false), 2000)
@@ -1916,9 +1940,12 @@ export default function Settings() {
                 </div>
               )}
 
+              {collegeLockedBy && lockNotice(collegeLockedBy)}
+
+              <fieldset disabled={!!collegeLockedBy} className="min-w-0 border-0 p-0 m-0 disabled:opacity-70">
               <div className="flex items-center justify-between mb-1.5">
                 <label className="form-label">{activeCollegeFramework.label}</label>
-                {editCollegeFrameworks.length > 1 && (
+                {editCollegeFrameworks.length > 1 && !collegeLockedBy && (
                   <button onClick={() => {
                     setConfirmDialog({
                       title: 'Delete Framework?',
@@ -2028,11 +2055,17 @@ export default function Settings() {
                 className="px-3 py-1.5 text-xs font-medium border border-[var(--color-border)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition flex items-center gap-1.5 mb-4">
                 <Plus className="w-3.5 h-3.5" /> Add Row
               </button>
+              </fieldset>
 
               <div className="flex justify-end pt-4 border-t border-[var(--color-border)]">
                 <button onClick={() => {
                   const sum = Math.round(activeCollegeFramework.components.reduce((s, c) => s + (c.weight || 0), 0) * 100)
                   if (sum !== 100) { addToast('Weights must sum to 100% before saving', 'error'); return }
+                  const lockedChanged = changedLockedFrameworks(getCollegeGradingFrameworks(), editCollegeFrameworks, inUse.college)
+                  if (lockedChanged.length) {
+                    addToast(`Not saved: ${lockedChanged.join(', ')} is used by a school year that has started and can't change.`, 'error')
+                    return
+                  }
                   saveCollegeGradingFrameworks(editCollegeFrameworks)
                   setCollegeFrameworksSaved(true)
                   setTimeout(() => setCollegeFrameworksSaved(false), 2000)
