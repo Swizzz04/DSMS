@@ -36,6 +36,7 @@ import {
   getCollegeGrades, saveCollegeGradeRecord, submitCollegeGrades,
   loadCollegeDraftScores, saveCollegeDraftScores,
 } from '../engines/gradingEngine'
+import { orderBySex, sexGroupRows } from '../utils/studentOrder'
 import { exportEClassRecord } from '../utils/exportEClassRecord'
 import { recordINC } from '../utils/incCompletionBridge'
 
@@ -349,7 +350,8 @@ export default function EClassRecord() {
       return savedArr.slice(0, target)
     }
 
-    const rows = students.map(stu => {
+    // DepEd layout: MALE A–Z, then FEMALE A–Z (utils/studentOrder.js)
+    const rows = orderBySex(students).map(stu => {
       const saved  = savedScores[stu.id]
       const scores = {}
       Object.keys(acts).forEach(key => {
@@ -653,6 +655,9 @@ export default function EClassRecord() {
     const toneOf = (col) => componentPalette[Math.max(0, gradingFramework.components.findIndex(c => c.key === col.componentKey)) % componentPalette.length]
     const pctLabel = (w) => `${Math.round(w * 1000) / 10}%`
     const gradedRows = studentGrades.map(r => ({ ...r, computed: computeRowGrade(r) }))
+    // MALE / FEMALE header rows and numbering that restarts in each group
+    const sexRows = sexGroupRows(gradedRows)
+    const gridColCount = 2 + totalColCount + entryColumns.length * 3 + 2
 
     const semesterLabel = COLLEGE_SEMESTERS.find(s => s.id === collegeSemester)?.label ?? collegeSemester
 
@@ -1025,9 +1030,17 @@ export default function EClassRecord() {
                           compStats[c.key] = { sum, max, ps: Math.round(pct * 100) / 100, ws: c.weight != null ? Math.round(pct * c.weight * 100) / 100 : null }
                         })
 
+                        const sexRow = sexRows[idx]
                         return (
-                          <tr key={row.studentId} className="hover:bg-[color-mix(in_srgb,var(--color-bg-subtle)_30%,transparent)] transition">
-                            <td className="px-2 py-1 text-[var(--color-text-muted)] sticky left-0 bg-[var(--color-bg-card)] z-10">{idx + 1}</td>
+                          <Fragment key={row.studentId}>
+                          {sexRow.header && (
+                            <tr className="bg-[var(--color-bg-subtle)]">
+                              <td colSpan={2} className="px-2 py-1.5 text-[10px] font-bold tracking-wider text-[var(--color-text-secondary)] sticky left-0 bg-[var(--color-bg-subtle)] z-10">{sexRow.header}</td>
+                              <td colSpan={gridColCount - 2} />
+                            </tr>
+                          )}
+                          <tr className="hover:bg-[color-mix(in_srgb,var(--color-bg-subtle)_30%,transparent)] transition">
+                            <td className="px-2 py-1 text-[var(--color-text-muted)] sticky left-0 bg-[var(--color-bg-card)] z-10">{sexRow.number}</td>
                             <td className="px-2 py-1 font-medium text-[var(--color-text-primary)] whitespace-nowrap sticky left-8 bg-[var(--color-bg-card)] z-10" style={{ minWidth: 180 }}>{row.studentName}</td>
                             {entryColumns.map((c, ci) => (
                               <Fragment key={c.key}>
@@ -1052,6 +1065,7 @@ export default function EClassRecord() {
                               ) : ''}
                             </td>
                           </tr>
+                          </Fragment>
                         )
                       })}
                     </tbody>

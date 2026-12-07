@@ -7,7 +7,8 @@
 //   - College:  College Grading Framework
 // A department has started when its start date has been reached, or its status is Active or
 // Completed. Its start date also can no longer change once that date has passed (so it can't be
-// moved forward to unlock the year). A grading framework used by any started year, at any campus,
+// moved forward to unlock the year), and a year marked Active or Completed can't go back to
+// Upcoming (so the status can't be used to unlock it either). A grading framework used by any started year, at any campus,
 // can no longer be edited or deleted; changes go into a duplicate assigned to a future year.
 //
 // Browser storage can still be edited by hand, so the backend must enforce the same rule.
@@ -50,6 +51,11 @@ export function hasDeptStarted(sy, dept, today = todayYMD()) {
   return hasStartDatePassed(sy, dept, today)
 }
 
+/** A year marked Active or Completed can never go back to Upcoming. */
+export function isStatusLocked(sy) {
+  return !!sy && STARTED_STATUSES.includes(sy.status)
+}
+
 /**
  * What a save would change that the lock forbids.
  * @param {Array}  savedYears  the school years as saved now
@@ -64,6 +70,9 @@ export function findLockedChanges(savedYears, nextYears, { matchBy = 'id', today
   const next = nextYears || []
   for (const saved of savedYears || []) {
     const match = next.find(n => matchBy === 'year' ? n.year === saved.year : n.id === saved.id)
+    if (match && isStatusLocked(saved) && match.status === 'upcoming') {
+      problems.push({ year: saved.year, dept: 'basic_ed', field: 'status', label: 'Status (back to Upcoming)' })
+    }
     for (const dept of ['basic_ed', 'college']) {
       if (!hasDeptStarted(saved, dept, today)) continue
       const key = deptKey(dept)

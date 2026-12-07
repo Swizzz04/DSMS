@@ -1,4 +1,5 @@
 import { GRADING_PERIODS, transmute, getTransmutationTable, getEntryColumns } from '../engines/gradingEngine'
+import { orderBySex, sexGroupRows } from './studentOrder'
 
 let XLSX = null
 async function getXLSX() {
@@ -45,7 +46,9 @@ export async function exportEClassRecord(params) {
   const applyFinal = (initial) => useTransmutation
     ? transmute(initial, transmutationTable)
     : Math.round(Math.min(100, Math.max(0, initial)))
-  const sorted = [...students].sort((a, b) => a.name.localeCompare(b.name))
+  // DepEd layout: MALE A–Z, then FEMALE A–Z, numbering restarts in each group (utils/studentOrder.js)
+  const sorted = orderBySex(students)
+  const sexRows = sexGroupRows(sorted)
 
   // Fill in a sensible default for any column this period's saved
   // activities config predates (e.g. a framework edited after this period's
@@ -135,11 +138,12 @@ export async function exportEClassRecord(params) {
     rows.push(hp); rows.push([])
 
     sorted.forEach((stu, idx) => {
+      if (sexRows[idx].header) rows.push(['', '', sexRows[idx].header])
       const studentScores = scores[stu.id] || {}
       const { perComp, initial, hasAny } = computeStudent(studentScores, acts)
       const finalGrade = hasAny ? applyFinal(initial) : ''
 
-      const r = [idx + 1, stu.id, stu.name, '']
+      const r = [sexRows[idx].number, stu.id, stu.name, '']
       columns.forEach(c => {
         const arr = studentScores[c.key] || []
         for (let i = 0; i < colCounts[c.key]; i++) {
@@ -176,7 +180,8 @@ export async function exportEClassRecord(params) {
     ['Subject Teacher:', '', '', '', '', '', '', teacherName], ['Grade and Section:', '', '', '', '', '', '', section], ['Subject:', '', '', '', '', '', '', subjectName], []]
   const sh = ['', 'NAMES', '', '']; periods.forEach(p => sh.push(p.label.toUpperCase())); sh.push('FINAL GRADE', 'REMARKS'); sr.push(sh)
   sorted.forEach((stu, idx) => {
-    const r = [idx + 1, stu.name, '', ''], pg = []
+    if (sexRows[idx].header) sr.push(['', sexRows[idx].header])
+    const r = [sexRows[idx].number, stu.name, '', ''], pg = []
     periods.forEach(period => {
       const studentScores = (scoresByPeriod[period.id] || {})[stu.id]
       const acts = normalizeActs(activitiesByPeriod[period.id] || {})
