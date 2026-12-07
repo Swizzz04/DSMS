@@ -8,6 +8,8 @@
  * school year. Withdrawn, rejected, declined and cancelled records never take a seat.
  */
 
+import { normalizeCapacity, DEFAULT_SECTION_CAPACITY } from '../config/appConfig'
+
 export const INACTIVE_STATUSES = ['rejected', 'declined', 'cancelled', 'withdrawn']
 
 /** Enrollment submissions → flat records. */
@@ -68,4 +70,23 @@ export function canAssign(counts, capacity, section, current = '') {
   if (!section) return true                    // clearing a section is always allowed
   if (section === current) return true
   return (counts?.[section] || 0) < capacity
+}
+
+/** Roles that may put a student into a full section (after a confirmation). Everyone else is blocked. */
+export const OVERRIDE_ROLES = ['admin', 'technical_admin']
+
+/** Seats to enforce: the Settings number, then the old per-year max, then 40. */
+export function effectiveCapacity(configured, legacyMax) {
+  return normalizeCapacity(configured) ?? normalizeCapacity(legacyMax) ?? DEFAULT_SECTION_CAPACITY
+}
+
+/**
+ * What should happen when `role` picks `section` for a student?
+ *   'ok'      → assign
+ *   'confirm' → section is full, role may override: ask "Assign anyway?"
+ *   'blocked' → section is full, role may not override
+ */
+export function assignDecision({ counts, capacity, section, current = '', role }) {
+  if (canAssign(counts, capacity, section, current)) return 'ok'
+  return OVERRIDE_ROLES.includes(role) ? 'confirm' : 'blocked'
 }

@@ -35,10 +35,11 @@
  *   value        string          current value ('all' | option value)
  *   onChange     fn              called with new value string
  *   allLabel     string          label for the reset option  (default: 'All')
+ *   hideAll      bool            hide the reset option (a choice is always required)
  *   placeholder  string          trigger text when value === 'all'
  *   options      {value,label}[] flat options (use this OR groups)
  *   groups       {label, options: {value,label}[]}[]  grouped options
- *   disabled     bool
+ *   disabled     bool (whole control). An option may also carry `disabled: true` (shown greyed, not selectable).
  *   className    string          extra classes on wrapper div
  *
  * Props (grade level mode — added on top of the above)
@@ -171,6 +172,7 @@ export default function GroupedSelect({
   value      = 'all',
   onChange,
   allLabel   = 'All',
+  hideAll    = false,
   placeholder,
   disabled   = false,
   className  = '',
@@ -298,7 +300,7 @@ export default function GroupedSelect({
           {selectedLabel}
         </span>
         <div className="flex items-center gap-1 ml-2 flex-shrink-0">
-          {value !== 'all' && (
+          {value !== 'all' && !hideAll && (
             <X
               className="w-3.5 h-3.5 text-[var(--color-text-muted)] hover:text-[var(--color-primary-readable)] transition-colors"
               onClick={(e) => { e.stopPropagation(); select('all') }}
@@ -325,16 +327,18 @@ export default function GroupedSelect({
             ${dropPos.flipUp ? 'rounded-t-xl rounded-b-lg' : 'rounded-xl'}`}
         >
           {/* Reset / "All" option */}
-          <button
-            onClick={() => select('all')}
-            className={`w-full text-left px-4 py-2.5 text-sm transition-colors
-              ${value === 'all'
-                ? 'bg-primary/10 text-[var(--color-primary-readable)] font-semibold'
-                : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]'
-              }`}
-          >
-            {allText}
-          </button>
+          {!hideAll && (
+            <button
+              onClick={() => select('all')}
+              className={`w-full text-left px-4 py-2.5 text-sm transition-colors
+                ${value === 'all'
+                  ? 'bg-primary/10 text-[var(--color-primary-readable)] font-semibold'
+                  : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]'
+                }`}
+            >
+              {allText}
+            </button>
+          )}
 
           {/* Grouped options */}
           <div className="overflow-y-auto" style={{ maxHeight: dropPos.maxH || 300 }}>
@@ -353,14 +357,19 @@ export default function GroupedSelect({
                   // Normal mode: opt is { value, label }
                   const optValue = gradeLevel ? opt : opt.value
                   const optLabel = gradeLevel ? opt : opt.label
+                  const optDisabled = !gradeLevel && opt.disabled === true
                   return (
                     <button
                       key={optValue}
-                      onClick={() => select(optValue)}
+                      onClick={() => { if (!optDisabled) select(optValue) }}
+                      disabled={optDisabled}
+                      aria-disabled={optDisabled}
                       className={`w-full text-left px-4 py-2.5 text-sm transition-colors
-                        ${value === optValue
-                          ? 'bg-primary/10 text-[var(--color-primary-readable)] font-semibold'
-                          : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]'
+                        ${optDisabled
+                          ? 'text-[var(--color-text-muted)] opacity-60 cursor-not-allowed'
+                          : value === optValue
+                            ? 'bg-primary/10 text-[var(--color-primary-readable)] font-semibold'
+                            : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]'
                         }`}
                     >
                       {optLabel}

@@ -424,13 +424,13 @@ export function getGradingFramework(id) {
 }
 
 /**
- * True when every component of the framework is a plain score (no nested sub-scores).
- * Only such a framework can use the e-Class Record's score-entry grid and computeGradeUniversal()
- * for Basic Ed. A framework whose components carry nested parts (an exam split into several scores,
- * as in DO 015, s.2026) has no entry screen yet and still goes through the DO 8 path.
+ * True when the e-Class Record's score-entry grid can take scores for this framework.
+ * Since Step 6.3 every framework with components can: a plain component is one column group and a
+ * component with nested parts (the DO 015, s.2026 Examinations: ST1 / ST2 / TE) gets one column
+ * group per part (see getEntryColumns below).
  */
 export function frameworkSupportsEntryGrid(framework) {
-  return !!framework && (framework.components || []).every(c => !c.subcomponents || c.subcomponents.length === 0)
+  return !!framework && Array.isArray(framework.components) && framework.components.length > 0
 }
 
 /**
@@ -539,6 +539,118 @@ export function computeGradeUniversal(scores, framework, subjectGroupId) {
     passed: final >= 75,
     remarks: final >= 75 ? 'Passed' : 'Failed',
   }
+}
+
+
+// ═══════════════════════════════════════════════════════════════
+// 3D. SCORE-ENTRY COLUMNS (e-Class Record + Excel export)
+// ═══════════════════════════════════════════════════════════════
+/**
+ * The columns a teacher enters scores into, for one framework and subject group.
+ * Each column holds a list of activities (quizzes, tasks, tests) that are summed.
+ *
+ *   plain component          -> one column, key = component key      ('ww')
+ *   component with parts     -> one column per part, key = 'comp.sub' ('ex.st1', 'ex.st2', 'ex.te')
+ *
+ * The subject group decides which columns exist:
+ *   - a component the group gives no weight is left out (SHS Research: no exams)
+ *   - group.subcomponentOverrides replaces the parts (SHS Field Exposure: Term Exam only)
+ * With no group (or an unknown one) every component and its default parts is listed, weight null.
+ *
+ * `weight` is the column's share of the Initial Grade (component weight x part weight), so the
+ * sum over columns of (percentage score x weight) equals computeGradeUniversal()'s Initial Grade.
+ *
+ * @returns {{ key, label, componentKey, componentLabel, subKey, weight }[]}
+ */
+export function getEntryColumns(framework, subjectGroupId) {
+  if (!framework || !Array.isArray(framework.components)) return []
+  const group = (framework.subjectGroups || []).find(g => g.id === subjectGroupId) || null
+  const columns = []
+  for (const comp of framework.components) {
+    const compWeight = group ? (Number(group.weights?.[comp.key]) || 0) : null
+    if (group && !compWeight) continue
+    if (comp.subcomponents?.length) {
+      const parts = (group && group.subcomponentOverrides?.[comp.key]) || comp.subcomponents
+      parts.forEach(part => columns.push({
+        key: `${comp.key}.${part.key}`,
+        label: part.label || part.key,
+        componentKey: comp.key,
+        componentLabel: comp.label,
+        subKey: part.key,
+        weight: compWeight == null ? null : compWeight * (Number(part.weight) || 0),
+      }))
+    } else {
+      columns.push({
+        key: comp.key, label: comp.label, componentKey: comp.key, componentLabel: comp.label,
+        subKey: null, weight: compWeight,
+      })
+    }
+  }
+  return columns
+}
+
+/**
+ * Every column any subject group of the framework can use (no weights), in component order.
+ * Activities are kept for all of them, so changing the subject area never loses a set-up column.
+ */
+export function getAllEntryColumns(framework) {
+  if (!framework || !Array.isArray(framework.components)) return []
+  const seen = new Set()
+  const columns = []
+  const add = (col) => { if (!seen.has(col.key)) { seen.add(col.key); columns.push(col) } }
+  for (const comp of framework.components) {
+    if (!comp.subcomponents?.length) {
+      add({ key: comp.key, label: comp.label, componentKey: comp.key, componentLabel: comp.label, subKey: null, weight: null })
+      continue
+    }
+    const partLists = [comp.subcomponents, ...(framework.subjectGroups || []).map(g => g.subcomponentOverrides?.[comp.key]).filter(Boolean)]
+    partLists.forEach(parts => parts.forEach(part => add({
+      key: `${comp.key}.${part.key}`, label: part.label || part.key,
+      componentKey: comp.key, componentLabel: comp.label, subKey: part.key, weight: null,
+    })))
+  }
+  return columns
+}
+
+/**
+ * Sum each column's entered scores and highest possible scores.
+ * @param {Array}  columns     from getEntryColumns()
+ * @param {Object} activities  { [columnKey]: [{ name, maxScore }] }
+ * @param {Object} rawScores   { [columnKey]: [score | ''] } (one entry per activity)
+ * @returns {Object} { [columnKey]: { score, total } }
+ */
+export function sumEntryColumns(columns, activities, rawScores) {
+  const out = {}
+  for (const col of columns) {
+    const arr = rawScores?.[col.key] || []
+    const total = (activities?.[col.key] || []).reduce((s, a) => s + (Number(a.maxScore) || 0), 0)
+    const score = arr.reduce((s, v) => s + (Number(v) || 0), 0)
+    out[col.key] = { score, total }
+  }
+  return out
+}
+
+/**
+ * Turn per-column totals into the scores object computeGradeUniversal() and saveGradeRecord()
+ * expect: plain components as { score, total }, components with parts as { [part]: { score, total } }.
+ * Every framework component is present (empty when the group does not use it), so the key set
+ * always matches the framework.
+ */
+export function buildFrameworkScores(framework, subjectGroupId, totalsByColumn) {
+  const out = {}
+  for (const col of getEntryColumns(framework, subjectGroupId)) {
+    const t = totalsByColumn?.[col.key] || { score: 0, total: 0 }
+    if (col.subKey) {
+      if (!out[col.componentKey]) out[col.componentKey] = {}
+      out[col.componentKey][col.subKey] = { score: t.score, total: t.total }
+    } else {
+      out[col.key] = { score: t.score, total: t.total }
+    }
+  }
+  for (const comp of framework?.components || []) {
+    if (!(comp.key in out)) out[comp.key] = comp.subcomponents?.length ? {} : { score: 0, total: 0 }
+  }
+  return out
 }
 
 

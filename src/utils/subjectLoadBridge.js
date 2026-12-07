@@ -155,6 +155,11 @@ export function getSubjectLoadData(campusKey, schoolYear, campusName, collegePro
 }
 
 // Legacy: the page no longer calls this (seats are set in Settings → Grade Levels). The dev seed still uses it.
+/** The old per-year "max per section" (null when none was ever saved). Only a fallback for seat limits. */
+export function getLegacyMaxPerSection(campusKey, schoolYear) {
+  return getCY(campusKey, schoolYear)?.maxPerSection ?? null
+}
+
 export function setMaxPerSection(campusKey, schoolYear, campusName, collegePrograms, max, yearLevels, sectionNamesFor, capacityFor) {
   const data = getCY(campusKey, schoolYear) || initCY(campusKey, schoolYear, campusName, collegePrograms)
   data.maxPerSection = Math.max(1, parseInt(max, 10) || DEFAULT_MAX)

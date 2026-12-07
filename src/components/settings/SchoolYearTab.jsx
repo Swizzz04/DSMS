@@ -18,13 +18,14 @@
 import { useState } from 'react'
 import {
   Calendar, Plus, Edit, Check, Save, ChevronDown, Clock, Trash2, BookOpen, GraduationCap,
-  RotateCcw, Info, Building2,
+  RotateCcw, Info, Building2, Lock,
 } from 'lucide-react'
 import { ConfirmDialog, ModalPortal } from '../UIComponents'
 import GroupedSelect from '../GroupedSelect'
 import DatePicker from '../DatePicker'
 import AccordionBody from '../AccordionBody'
 import { getGradingFrameworks, getCollegeGradingFrameworks } from '../../engines/gradingEngine'
+import { hasDeptStarted, hasStartDatePassed, findLockedChanges, describeLockedChanges } from '../../utils/schoolYearLock'
 
 const clone = (list) => JSON.parse(JSON.stringify(list || []))
 const sameLists = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -138,13 +139,28 @@ function CampusSchoolYears({
       addToast('Mark one school year as current before saving.', 'error')
       return
     }
+    // Grading of a started school year can't change (utils/schoolYearLock.js)
+    const locked = findLockedChanges(years, edit)
+    if (locked.length) {
+      addToast(`Not saved. These school years have started and their grading can't change: ${describeLockedChanges(locked)}.`, 'error')
+      return
+    }
     onSave(clone(edit))
     setJustSaved(true)
     setTimeout(() => setJustSaved(false), 2000)
     addToast(`${campusName} school years saved.`, 'success')
   }
 
-  const askReset = () => setConfirm({
+  const askReset = () => {
+    // Going back to the school-wide list must not change the grading of a year that has started here
+    const locked = findLockedChanges(years, schoolWideYears, { matchBy: 'year' })
+    if (locked.length) {
+      addToast(`${campusName} can't go back to the school-wide list: it would change the grading of school years that have started (${describeLockedChanges(locked)}).`, 'error')
+      return
+    }
+    openResetConfirm()
+  }
+  const openResetConfirm = () => setConfirm({
     title: 'Use the school-wide school years?',
     message: `${campusName} will drop its own school years, dates and calendar events and follow the school-wide list again. This cannot be undone.`,
     confirmLabel: 'Use school-wide',
@@ -231,6 +247,12 @@ function CampusSchoolYears({
     const cal = editSY[key]
     if (!cal?.startDate || !cal?.endDate) { addToast('Please set both dates', 'error'); return }
     if (new Date(cal.endDate) <= new Date(cal.startDate)) { addToast('End date must be after start', 'error'); return }
+    // Grading and a passed start date of a started school year can't change
+    const savedSY = years.find(sy => sy.id === editSY.id)
+    if (savedSY) {
+      const locked = findLockedChanges([savedSY], [{ ...editSY, year }])
+      if (locked.length) { addToast(`This school year has started: ${describeLockedChanges(locked)} can't change.`, 'error'); return }
+    }
 
     setEdit(prev => prev.map(sy => {
       if (sy.id === editSY.id) {
@@ -523,6 +545,11 @@ function CampusSchoolYears({
         const key  = dept === 'college' ? 'college' : 'basicEd'
         const cal  = editSY[key] || { startDate: '', endDate: '' }
         const label = dept === 'college' ? 'College' : 'Basic Ed'
+        // Locks follow the SAVED school year, so changing the status in this dialog can't unlock it
+        const savedSY = years.find(sy => sy.id === editSY.id) || null
+        const gradingLocked = hasDeptStarted(savedSY, dept)
+        const startLocked   = hasStartDatePassed(savedSY, dept)
+        const savedStart    = savedSY?.[key]?.startDate
         return (
           <ModalPortal>
             <div className="modal-backdrop-center">
@@ -532,12 +559,25 @@ function CampusSchoolYears({
                   Editing <span className="font-semibold text-[var(--color-text-primary)]">{editSY.year}</span> · {dept === 'college' ? 'College' : 'Basic Education'} dates · {campusName}
                 </p>
 
+                {gradingLocked && (
+                  <div className="flex items-start gap-2 p-3 mb-4 rounded-xl border border-[var(--color-warning-border)] bg-[var(--color-warning-light)] text-xs text-[var(--color-warning-text)]">
+                    <Lock className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Locked:</strong>{' '}
+                      {startLocked && savedStart
+                        ? `this school year started on ${longDate(savedStart)}.`
+                        : `this school year is marked ${savedSY?.status}.`}{' '}
+                      Grading can't change once a school year starts{startLocked ? ', and neither can its start date' : ''}.
+                    </span>
+                  </div>
+                )}
+
                 <label className="form-label">School Year</label>
                 <input type="text" value={editSY.year} onChange={e => setEditSY({ ...editSY, year: e.target.value })}
                   className="w-full px-3 py-2.5 text-sm border border-[var(--color-border)] rounded-xl bg-[var(--color-bg-subtle)] text-[var(--color-text-primary)] outline-none focus:ring-2 focus:ring-primary transition mb-4" />
 
                 <div className="mb-4">
-                  <DatePicker label={`Start Date (${label})`} value={cal.startDate} onChange={v => setEditSY({ ...editSY, [key]: { ...cal, startDate: v } })} />
+                  <DatePicker label={`Start Date (${label})`} value={cal.startDate} disabled={startLocked} onChange={v => setEditSY({ ...editSY, [key]: { ...cal, startDate: v } })} />
                 </div>
                 <div className="mb-4">
                   <DatePicker label={`End Date (${label})`} value={cal.endDate} onChange={v => setEditSY({ ...editSY, [key]: { ...cal, endDate: v } })} />
@@ -552,7 +592,7 @@ function CampusSchoolYears({
                   <>
                     <label className="form-label mb-1.5">Grading Period Type</label>
                     <div className="mb-4">
-                      <GroupedSelect value={editSY.gradingPeriodType || 'quarterly'}
+                      <GroupedSelect value={editSY.gradingPeriodType || 'quarterly'} disabled={gradingLocked}
                         onChange={v => setEditSY({ ...editSY, gradingPeriodType: v })} allLabel={null}
                         options={[
                           { value: 'quarterly', label: 'Quarterly (Q1–Q4)' },
@@ -562,13 +602,13 @@ function CampusSchoolYears({
 
                     <label className="form-label mb-1.5">Grading Framework</label>
                     <div className="mb-4">
-                      <GroupedSelect value={editSY.gradingFramework || 'do8_2015'}
+                      <GroupedSelect value={editSY.gradingFramework || 'do8_2015'} disabled={gradingLocked}
                         onChange={v => setEditSY({ ...editSY, gradingFramework: v })} allLabel={null}
                         options={getGradingFrameworks().map(f => ({ value: f.id, label: f.label }))} />
                       <p className="text-[10px] text-[var(--color-text-muted)] mt-1">
                         Component weights, transmutation and new frameworks are managed school-wide in the Grading
-                        Frameworks panel below. Score-entry UI for frameworks with more than 3 flat components
-                        (e.g. WW/PT/EX with sub-exams) is still being built.
+                        Frameworks panel below. The e-Class Record shows a column for every component, including
+                        exam parts (e.g. Summative Test 1, Summative Test 2 and Term Exam).
                       </p>
                     </div>
                   </>
@@ -577,7 +617,7 @@ function CampusSchoolYears({
                 {dept === 'college' && (
                   <div className="mb-4">
                     <label className="form-label mb-1.5">Grading Framework</label>
-                    <GroupedSelect value={editSY.collegeGradingFramework || 'ched_standard'}
+                    <GroupedSelect value={editSY.collegeGradingFramework || 'ched_standard'} disabled={gradingLocked}
                       onChange={v => setEditSY({ ...editSY, collegeGradingFramework: v })} allLabel={null}
                       options={getCollegeGradingFrameworks().map(f => ({ value: f.id, label: f.label }))} />
                     <p className="text-[10px] text-[var(--color-text-muted)] mt-1">
