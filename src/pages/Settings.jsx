@@ -22,6 +22,7 @@ import ColorPicker from '../components/ColorPicker'
 import AccordionBody from '../components/AccordionBody'
 import SchoolLogo from '../components/SchoolLogo'
 import { applyTheme } from '../utils/themeInitializer'
+import { resolveSettingsCampus, picksCampusInHeader, canEditFees, canResetFees } from '../utils/settingsCampus'
 import WorkflowConfigTab from '../components/settings/WorkflowConfigTab'
 import RolePermissionsTab from '../components/settings/RolePermissionsTab'
 import { getGradingFrameworks, saveGradingFrameworks, DEFAULT_TRANSMUTATION_TABLE, DEFAULT_GRADING_FRAMEWORKS, getCollegeGradingFrameworks, saveCollegeGradingFrameworks, DEFAULT_COLLEGE_GRADING_FRAMEWORKS } from '../engines/gradingEngine'
@@ -436,8 +437,8 @@ function DiscountsTab({ discounts, setDiscounts, userCampus, userRole }) {
 
 // ─────────────────────────────────────────────────────────────────────
 // FEE STRUCTURE TAB — full inline editor
-// Campus-scoped: accounting sees only their campus fees
-// Admin sees all campuses with a campus filter
+// Always one campus: the header Campus menu for the Technical Admin and the School Owner,
+// the account's own campus for everyone else (docs 26.6). The School Owner is view-only.
 // ─────────────────────────────────────────────────────────────────────
 function FeeInput({ value, onChange, disabled, noPrefix }) {
   return (
@@ -459,31 +460,22 @@ function FeeInput({ value, onChange, disabled, noPrefix }) {
   )
 }
 
-function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campusName, groups, programYears, onSave, saved, defaultFees, schoolName, addToast }) {
-  const isAccounting  = userRole === 'accounting'
-  const isAdmin       = userRole === 'admin' || userRole === 'technical_admin'
+function FeeStructureTab({ fees, setFees, campuses, campusName, canEdit, canReset, groups, programYears, onSave, saved, defaultFees, schoolName, addToast }) {
   const [showResetConfirm, setShowResetConfirm] = useState(false)
 
-  // Campus-only: when a campus is being configured (the header Campus menu for a Technical Admin,
-  // their own campus for everyone else) this tab shows and changes that campus's fees only.
-  // Only an account with no campus at all (the school owner) still sees every campus.
-  const lockedCampus = campusName && campusName !== 'all' ? campusName : (isAccounting ? (userCampus || null) : null)
-  const [pickedCampus, setPickedCampus] = useState('all')
-  const campusFilter = lockedCampus || pickedCampus
+  // The campus whose fees this tab shows. Settings resolves it (utils/settingsCampus.js); there is
+  // no campus picker in this tab and no all-campuses list.
+  const campusFilter = campusName || ''
 
   const handleReset = () => {
-    if (campusFilter === 'all') {
-      setFees(defaultFees.map(f => ({ ...f })))
-      addToast?.('Fee structure reset to defaults. Click "Save Changes" to apply.', 'info')
-    } else {
-      // Only this campus: its own rows go away (Basic Ed goes back to the shared fees) and its
-      // shipped College rows are put back. Other campuses are not touched.
-      setFees(prev => [
-        ...prev.filter(f => f.campus !== campusFilter),
-        ...defaultFees.filter(f => f.campus === campusFilter).map(f => ({ ...f })),
-      ])
-      addToast?.(`${campusFilter} fees reset. Click "Save Changes" to apply.`, 'info')
-    }
+    if (!canReset || !campusFilter) return
+    // Only this campus: its own rows go away (Basic Ed goes back to the shared fees) and its
+    // shipped College rows are put back. Other campuses are not touched.
+    setFees(prev => [
+      ...prev.filter(f => f.campus !== campusFilter),
+      ...defaultFees.filter(f => f.campus === campusFilter).map(f => ({ ...f })),
+    ])
+    addToast?.(`${campusFilter} fees reset. Click "Save Changes" to apply.`, 'info')
     setShowResetConfirm(false)
   }
   const [editingId,  setEditingId]  = useState(null)
@@ -519,15 +511,13 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
     { key: 'misc',               label: 'Misc Fee',            type: 'fixed' },
   ]
 
-  // Get the campus object for the current filter
-  const activeCampusObj = campusFilter !== 'all'
-    ? campuses.find(c => c.name === campusFilter)
-    : null
+  // The campus object for this campus
+  const activeCampusObj = (campuses || []).find(c => c.name === campusFilter) || null
 
-  // Get programs this campus actually offers (from campus config, not just fee entries)
+  // Programs this campus actually offers (from campus config, not just fee entries)
   const campusOfferedPrograms = activeCampusObj
     ? (activeCampusObj.college?.programs ?? activeCampusObj.collegePrograms ?? [])
-    : null // null = all campuses (admin)
+    : []
 
   // Filter college fees strictly by:
   // 1. Has a program field (is a college fee)
@@ -535,19 +525,17 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
   // 3. Campus actually offers that program (prevents cross-campus bleed)
   const collegeCampusFees = fees.filter(f => {
     if (!f.program) return false
-    if (campusFilter !== 'all' && f.campus !== campusFilter) return false
-    if (campusOfferedPrograms && !campusOfferedPrograms.includes(f.program)) return false
+    if (f.campus !== campusFilter) return false
+    if (!campusOfferedPrograms.includes(f.program)) return false
     return true
   })
   const collegePrograms = [...new Set(collegeCampusFees.map(f => f.program))]
   // Year levels are per program (Settings → Grade Levels)
   const yearsOfProgram = (program) => (programYears ? programYears(program) : null) || ['1st Year', '2nd Year', '3rd Year', '4th Year']
 
-  // Filter fees by campus. For one campus: its own rows, plus the shared ('all') rows of the
-  // grade levels it has not changed yet.
+  // This campus's own rows, plus the shared ('all') rows of the grade levels it has not changed yet.
   const ownGradeLevels = new Set(fees.filter(f => !f.program && f.campus === campusFilter).map(f => f.gradeLevel))
   const visibleFees = fees.filter(f => {
-    if (campusFilter === 'all') return true
     if (f.campus === campusFilter) return true
     return f.campus === 'all' && !ownGradeLevels.has(f.gradeLevel)
   })
@@ -556,9 +544,9 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
   const getGroupFees = (group) => {
     if (group.type === 'college') return [] // college handled separately
     const rows = visibleFees.filter(f => !f.program && group.grades.includes(f.gradeLevel))
-    // In a campus view, a level with no fee row yet (a newly added or renamed level) gets an empty
-    // row to fill in; saving it creates the campus's own row.
-    const placeholders = campusFilter === 'all' ? [] : group.grades
+    // A level with no fee row yet (a newly added or renamed level) gets an empty row to fill in;
+    // saving it creates the campus's own row.
+    const placeholders = group.grades
       .filter(l => !rows.some(r => r.gradeLevel === l))
       .map(l => ({ id: `new:${l}`, gradeLevel: l, tuition: 0, enrollment: 0, misc: 0, lab: 0, books: 0, other: 0, campus: campusFilter, __new: true }))
     return [...rows, ...placeholders].sort((a, b) => group.grades.indexOf(a.gradeLevel) - group.grades.indexOf(b.gradeLevel))
@@ -570,6 +558,7 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
   const toggleGroup = (key) => setExpandedGroup(openKey === key ? null : key)
 
   const startEdit = (fee) => {
+    if (!canEdit) return
     setEditingId(fee.id)
     setEditBuffer({
       tuition:    fee.tuition    ?? 0,
@@ -584,6 +573,7 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
   const cancelEdit = () => { setEditingId(null); setEditBuffer({}) }
 
   const commitEdit = (feeId) => {
+    if (!canEdit) return
     setFees(prev => {
       // A level with no fee row yet: the first save creates this campus's own row for it
       if (typeof feeId === 'string' && feeId.startsWith('new:')) {
@@ -593,7 +583,7 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
       const row = prev.find(f => f.id === feeId)
       // A shared row changed for one campus becomes that campus's own copy; the shared row stays
       // as it is for every other campus. Campus rows go first in the list.
-      if (row && row.campus === 'all' && campusFilter !== 'all') {
+      if (row && row.campus === 'all') {
         const nextId = Math.max(CUSTOM_FEE_ID_START, ...prev.map(f => Number(f.id) || 0)) + 1
         return [{ ...row, ...editBuffer, id: nextId, campus: campusFilter }, ...prev]
       }
@@ -612,17 +602,26 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
 
   const php = (n) => `₱${(n||0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`
 
-  const handleSave = () => { onSave(); setHasChanges(false) }
+  const handleSave = () => { if (!canEdit) return; onSave(); setHasChanges(false) }
 
-  // Small line under a grade level. In campus view: say when a row is still the shared fee.
+  // Small line under a grade level: say when a row is still the shared fee.
   const feeTag = (fee) => {
     if (fee.__new) return <p className="text-xs text-[var(--color-text-muted)]">No fee set yet</p>
-    if (lockedCampus) {
-      return fee.campus === 'all'
-        ? <p className="text-xs text-[var(--color-text-muted)]">Shared fee</p>
-        : null
-    }
-    return fee.campus !== 'all' ? <p className="text-xs text-[var(--color-text-muted)]">{fee.campus}</p> : null
+    return fee.campus === 'all'
+      ? <p className="text-xs text-[var(--color-text-muted)]">Shared fee</p>
+      : null
+  }
+
+  // An account with no campus of its own and no header Campus menu has no campus fees to show.
+  if (!campusFilter) {
+    return (
+      <div className="bg-[var(--color-bg-card)] rounded-2xl shadow-sm border border-[var(--color-border)] p-5">
+        <h2 className="text-lg font-bold text-[var(--color-text-primary)]">Fee Structure</h2>
+        <p className="text-sm text-[var(--color-text-muted)] mt-1">
+          Fees are set per campus, and this account has no campus. Ask the Technical Admin to set a campus on the account.
+        </p>
+      </div>
+    )
   }
 
   return (
@@ -633,35 +632,26 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
           <div>
             <h2 className="text-lg font-bold text-[var(--color-text-primary)]">Fee Structure</h2>
             <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
-              {lockedCampus ? `Fees for ${lockedCampus} only` : 'Manage fees across all campuses'}
+              {canEdit ? `Fees for ${campusFilter} only` : `Fees for ${campusFilter} · view only`}
             </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            {/* Campus filter — admin only */}
-            {isAdmin && !lockedCampus && (
-              <GroupedSelect
-                value={campusFilter}
-                onChange={setPickedCampus}
-                allLabel="All Campuses"
-                options={campuses.map(c => ({ value: c.name, label: c.name }))}
-              />
-            )}
-            {/* Reset to default — admin only; this wipes real pricing, so it's
+            {/* Reset to default — Technical Admin only; this wipes real pricing, so it's
                 gated behind a type-to-confirm dialog, not a one-click confirm */}
-            {isAdmin && (
+            {canReset && (
               <button
                 onClick={() => setShowResetConfirm(true)}
                 className="text-xs text-[var(--color-text-muted)] font-medium flex items-center gap-1 hover:text-[var(--color-error)]"
               ><RotateCcw className="w-3.5 h-3.5" /> Reset to Default</button>
             )}
             {/* Save button */}
-            {hasChanges && (
+            {canEdit && hasChanges && (
               <button onClick={handleSave}
                 className="flex items-center gap-2 px-4 py-2 bg-[var(--color-action)] text-[var(--color-action-contrast)] text-sm font-semibold rounded-xl hover:bg-[var(--color-action-hover)] transition shadow-sm">
                 {saved ? <><Check className="w-4 h-4"/>Saved!</> : <><Save className="w-4 h-4"/>Save Changes</>}
               </button>
             )}
-            {!hasChanges && saved && (
+            {canEdit && !hasChanges && saved && (
               <span className="flex items-center gap-1.5 text-sm text-[var(--color-success-text)] font-medium">
                 <Check className="w-4 h-4"/> Up to date
               </span>
@@ -672,10 +662,19 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
         {/* Info banner */}
         <div className="flex items-start gap-2 bg-[var(--color-warning-light)] border border-[var(--color-warning-border)] rounded-xl px-4 py-3">
           <Info className="w-4 h-4 text-[var(--color-warning-text)] flex-shrink-0 mt-0.5"/>
-          <p className="text-xs text-[var(--color-warning-text)]">
-            Fee changes apply to <strong>new enrollments only</strong>.
-            Existing student balances are not affected. Click Edit on any row to update fees.{lockedCampus && ' Rows marked "Shared fee" are used by every campus until you edit them here; editing makes a copy for this campus only.'}
-          </p>
+          {canEdit ? (
+            <p className="text-xs text-[var(--color-warning-text)]">
+              Fee changes apply to <strong>new enrollments only</strong>.
+              Existing student balances are not affected. Click Edit on any row to update fees.
+              Rows marked "Shared fee" are used by every campus until you edit them here; editing makes a copy for this campus only.
+            </p>
+          ) : (
+            <p className="text-xs text-[var(--color-warning-text)]">
+              <strong>View only.</strong> These are the fees {campusFilter} charges new enrollments.
+              Fees are set by Accounting or the Technical Admin. Rows marked "Shared fee" use the fee shared by every campus.
+              To see another campus, pick it in the Campus menu at the top of the page.
+            </p>
+          )}
         </div>
       </div>
 
@@ -719,7 +718,7 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
                             <p className="text-sm font-semibold text-[var(--color-text-primary)]">{fee.gradeLevel}</p>
                             {feeTag(fee)}
                           </div>
-                          {!isEditing ? (
+                          {!canEdit ? null : !isEditing ? (
                             <button onClick={() => startEdit(fee)}
                               className="flex items-center gap-1.5 text-xs px-3 py-1.5 bg-primary/10 text-[var(--color-primary-readable)] dark:bg-primary/20 rounded-lg hover:bg-primary hover:text-[var(--color-primary-contrast)] transition font-medium">
                               <Edit className="w-3 h-3"/> Edit
@@ -770,7 +769,7 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
                           </th>
                         ))}
                         <th className="px-4 py-3 text-left text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wide">Total</th>
-                        <th className="px-4 py-3"></th>
+                        {canEdit && <th className="px-4 py-3"></th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--color-border)]">
@@ -796,7 +795,7 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
                                 {isEditing ? php(bufferTotal(BASIC_FEE_COLS)) : php(feeTotal(fee))}
                               </span>
                             </td>
-                            <td className="px-4 py-3 text-right">
+                            {canEdit && <td className="px-4 py-3 text-right">
                               {!isEditing ? (
                                 <button onClick={() => startEdit(fee)}
                                   className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 bg-primary/10 text-[var(--color-primary-readable)] dark:bg-primary/20 rounded-lg hover:bg-primary hover:text-[var(--color-primary-contrast)] transition font-medium">
@@ -814,7 +813,7 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
                                   </button>
                                 </div>
                               )}
-                            </td>
+                            </td>}
                           </tr>
                         )
                       })}
@@ -865,13 +864,13 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
               {yearsOfProgram(program).map(yr => {
                 const sem1 = fees.find(f =>
                   f.program === program && f.yearLevel === yr && f.semester === '1st' &&
-                  (campusFilter === 'all' || f.campus === campusFilter) &&
-                  (!campusOfferedPrograms || campusOfferedPrograms.includes(f.program))
+                  f.campus === campusFilter &&
+                  campusOfferedPrograms.includes(f.program)
                 )
                 const sem2 = fees.find(f =>
                   f.program === program && f.yearLevel === yr && f.semester === '2nd' &&
-                  (campusFilter === 'all' || f.campus === campusFilter) &&
-                  (!campusOfferedPrograms || campusOfferedPrograms.includes(f.program))
+                  f.campus === campusFilter &&
+                  campusOfferedPrograms.includes(f.program)
                 )
                 if (!sem1 && !sem2) return null
 
@@ -891,7 +890,7 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
                           <div key={sem.id} className="p-4 space-y-3">
                             <div className="flex items-center justify-between">
                               <p className="text-xs font-semibold text-[var(--color-secondary-readable)]">{label}</p>
-                              {!isEditing
+                              {!canEdit ? null : !isEditing
                                 ? <button onClick={() => startEdit(sem)} className="text-xs px-3 py-1.5 bg-primary/10 text-[var(--color-primary-readable)] rounded-lg hover:bg-primary hover:text-[var(--color-primary-contrast)] transition font-medium flex items-center gap-1"><Edit className="w-3 h-3"/>Edit</button>
                                 : <div className="flex gap-2">
                                     <button onClick={() => commitEdit(sem.id)} className="text-xs px-3 py-1.5 bg-[var(--color-success)] text-[var(--color-success-contrast)] rounded-lg">Save</button>
@@ -969,7 +968,7 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
                               <th key={c.key} className="px-4 py-2.5 text-left text-xs font-semibold text-[var(--color-text-muted)] uppercase whitespace-nowrap">{c.label}</th>
                             ))}
                             <th className="px-4 py-2.5 text-left text-xs font-semibold text-[var(--color-text-muted)] uppercase whitespace-nowrap">Est. Sem Total</th>
-                            <th className="px-4 py-2.5"></th>
+                            {canEdit && <th className="px-4 py-2.5"></th>}
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--color-border)]">
@@ -981,7 +980,6 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
                               <tr key={sem.id} className={`transition ${isEditing ? 'bg-primary/5 dark:bg-primary/10' : 'row-hover'}`}>
                                 <td className="px-4 py-3">
                                   <span className="text-xs font-semibold text-[var(--color-secondary-readable)]">{label}</span>
-                                  {sem.campus && <p className="text-xs text-[var(--color-text-muted)]">{sem.campus}</p>}
                                 </td>
                                 {COLLEGE_RATE_COLS.map(col => (
                                   <td key={col.key} className="px-4 py-3">
@@ -1014,7 +1012,7 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
                                     )}
                                   </div>
                                 </td>
-                                <td className="px-4 py-3 text-right">
+                                {canEdit && <td className="px-4 py-3 text-right">
                                   {!isEditing
                                     ? <button onClick={() => startEdit(sem)} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 bg-primary/10 text-[var(--color-primary-readable)] dark:bg-primary/20 rounded-lg hover:bg-primary hover:text-[var(--color-primary-contrast)] transition font-medium"><Edit className="w-3 h-3"/>Edit</button>
                                     : <div className="flex items-center gap-2 justify-end">
@@ -1022,7 +1020,7 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
                                         <button onClick={cancelEdit} className="p-1.5 text-[var(--color-text-muted)] border border-[var(--color-border)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition"><X className="w-3.5 h-3.5"/></button>
                                       </div>
                                   }
-                                </td>
+                                </td>}
                               </tr>
                             )
                           })}
@@ -1043,7 +1041,7 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
                                     <div className="text-[10px] text-[var(--color-warning-text)]">+{php(annualEnroll)} enrollment fee</div>
                                   )}
                                 </td>
-                                <td/>
+                                {canEdit && <td/>}
                               </tr>
                             )
                           })()}
@@ -1058,8 +1056,8 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
         </div>
       ))}
 
-      {/* Save footer */}
-      <div className="bg-[var(--color-bg-card)] rounded-2xl shadow-sm border border-[var(--color-border)] px-5 py-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+      {/* Save footer — editors only */}
+      {canEdit && <div className="bg-[var(--color-bg-card)] rounded-2xl shadow-sm border border-[var(--color-border)] px-5 py-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <p className="text-xs text-[var(--color-text-muted)]">
           {hasChanges
             ? <span className="flex items-center gap-1.5 text-[var(--color-warning-text)]"><AlertCircle className="w-3.5 h-3.5"/> You have unsaved changes</span>
@@ -1076,17 +1074,15 @@ function FeeStructureTab({ fees, setFees, campuses, userCampus, userRole, campus
             }`}>
           {saved && !hasChanges ? <><Check className="w-4 h-4"/>Up to date</> : <><Save className="w-4 h-4"/>Save All Changes</>}
         </button>
-      </div>
+      </div>}
 
       <TypeToConfirmDialog
-        open={showResetConfirm}
-        title={lockedCampus ? `Reset ${lockedCampus} fees?` : 'Reset Fee Structure?'}
-        message={lockedCampus
-          ? "This removes the fees this campus set for itself: Basic Education goes back to the shared fees and College goes back to the shipped rates. Other campuses are not affected. This can't be undone once saved."
-          : "This replaces ALL current tuition and fee amounts across every campus with the shipped defaults. Your actual pricing will be gone until you re-enter it. This can't be undone once saved."}
+        open={canReset && showResetConfirm}
+        title={`Reset ${campusFilter} fees?`}
+        message="This removes the fees this campus set for itself: Basic Education goes back to the shared fees and College goes back to the shipped rates. Other campuses are not affected. This can't be undone once saved."
         matchText={schoolName}
         matchLabel="school name"
-        confirmLabel={lockedCampus ? 'Reset this campus' : 'Reset Everything'}
+        confirmLabel="Reset this campus"
         onConfirm={handleReset}
         onCancel={() => setShowResetConfirm(false)}
       />
@@ -1104,17 +1100,16 @@ export default function Settings() {
     updateConfig, resetSection, activeCampuses, currentSchoolYear, getCampusCurrentSchoolYear
   } = useAppConfig()
 
-  // Campus being configured. A Technical Admin works across every campus, so they pick one first
-  // (header Campus menu, or the picker on this page) and what they save here belongs to that campus.
-  // Everyone else configures their own campus.
+  // Campus being configured. Accounts without a campus of their own (Technical Admin and the
+  // School Owner) pick one in the header Campus menu, and what they see or save here belongs to
+  // that campus. Everyone else works on their own campus. Rules: utils/settingsCampus.js.
   const { campusFilter } = useCampusFilter()
-  const isTechAdmin = user?.role === 'technical_admin'
-  const settingsCampusKey  = isTechAdmin
-    ? (activeCampuses?.some(c => c.key === campusFilter) ? campusFilter : '')
-    : (user?.campusKey || '')
-  const settingsCampusName = isTechAdmin
-    ? (activeCampuses?.find(c => c.key === settingsCampusKey)?.name || '')
-    : (user?.campus || '')
+  const headerPicksCampus = picksCampusInHeader(user)
+  const {
+    key: settingsCampusKey,
+    name: settingsCampusName,
+    needsPick: settingsNeedsCampus,
+  } = resolveSettingsCampus(user, campusFilter, activeCampuses)
 
   const [loading, setLoading] = useState(true)
   const { toasts, addToast, removeToast } = useToast()
@@ -1558,9 +1553,9 @@ export default function Settings() {
   // Tabs whose settings belong to one campus. The rest are saved once for the whole school.
   const CAMPUS_SCOPED_TABS = ['discounts', 'fees', 'formTemplates', 'grades', 'receipt', 'schoolYear', 'users', 'workflow']
 
-  // A Technical Admin must choose a campus before touching any setting, so a change never lands
-  // on a campus they did not mean.
-  if (isTechAdmin && !settingsCampusKey) {
+  // The Technical Admin and the School Owner must choose a campus before opening any setting, so
+  // a change never lands on a campus they did not mean.
+  if (settingsNeedsCampus) {
     return (
       <div className="animate-fade-in">
         <div className="mb-6">
@@ -1575,7 +1570,7 @@ export default function Settings() {
             <div>
               <h2 className="text-lg font-bold text-[var(--color-text-primary)]">Select a campus first</h2>
               <p className="text-sm text-[var(--color-text-muted)] mt-1">
-                Settings are saved per campus. Choose the campus you are configuring from the Campus menu at the top of the page. Nothing you change will reach the other campuses.
+                Settings are kept per campus. Choose a campus from the Campus menu at the top of the page. Nothing you change there will reach the other campuses.
               </p>
             </div>
           </div>
@@ -1596,15 +1591,21 @@ export default function Settings() {
         </p>
       </div>
 
-      {/* Which campus a Technical Admin is configuring, and whether this tab is campus-only */}
-      {isTechAdmin && (
+      {/* Which campus a Technical Admin or School Owner is on, and whether this tab is campus-only */}
+      {headerPicksCampus && (
         <div className="mb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-card)]">
-          <p className="text-sm text-[var(--color-text-secondary)]">
-            Configuring <strong className="text-[var(--color-text-primary)]">{settingsCampusName}</strong>.{' '}
-            {CAMPUS_SCOPED_TABS.includes(activeTab)
-              ? 'What you change on this tab applies to this campus only.'
-              : 'This tab is school-wide: what you change here applies to every campus.'}
-          </p>
+          {activeTab === 'fees' && !canEditFees(user) ? (
+            <p className="text-sm text-[var(--color-text-secondary)]">
+              Viewing <strong className="text-[var(--color-text-primary)]">{settingsCampusName}</strong>. This tab is view only for your account.
+            </p>
+          ) : (
+            <p className="text-sm text-[var(--color-text-secondary)]">
+              Configuring <strong className="text-[var(--color-text-primary)]">{settingsCampusName}</strong>.{' '}
+              {CAMPUS_SCOPED_TABS.includes(activeTab)
+                ? 'What you change on this tab applies to this campus only.'
+                : 'This tab is school-wide: what you change here applies to every campus.'}
+            </p>
+          )}
         </div>
       )}
 
@@ -2236,9 +2237,9 @@ export default function Settings() {
             fees={editFees}
             setFees={setEditFees}
             campuses={activeCampuses}
-            userCampus={user?.campus}
-            userRole={user?.role}
             campusName={settingsCampusName}
+            canEdit={canEditFees(user)}
+            canReset={canResetFees(user)}
             groups={settingsCampusKey ? getCampusBasicEdGroups(settingsCampusKey) : basicEdGroups}
             programYears={(prog) => getProgramYearLevels(settingsCampusKey || undefined, prog)}
             onSave={() => saveSection('feeStructure', editFees)}
