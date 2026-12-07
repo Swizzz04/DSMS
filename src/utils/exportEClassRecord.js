@@ -1,4 +1,4 @@
-import { GRADING_PERIODS, transmute, DEFAULT_TRANSMUTATION_TABLE } from '../engines/gradingEngine'
+import { GRADING_PERIODS, transmute, getTransmutationTable, getEntryColumns } from '../engines/gradingEngine'
 
 let XLSX = null
 async function getXLSX() {
@@ -18,11 +18,15 @@ async function getXLSX() {
  * treated uniformly: its activities are summed the same way, whatever it's
  * called and however many components the framework has.
  *
+ * Columns are the framework's entry columns for the subject area (getEntryColumns), the same ones
+ * the e-Class Record screen shows: a plain component is one column group, a component with parts
+ * (DO 015, s.2026 Examinations) gets one column group per part (ST1 / ST2 / TE), each weighted by
+ * its share of the Initial Grade.
+ *
  * @param {object} params.framework — the grading framework these scores were
  *   entered against (components, subjectGroups, transmutationTable,
- *   useTransmutation). Weights come from framework.subjectGroups, not the
- *   old hardcoded WEIGHT_TABLES constant, so a school's actual configured
- *   weights show up in the export, not always the DO 8, s.2015 defaults.
+ *   useTransmutation). Weights come from framework.subjectGroups, so a
+ *   school's actual configured weights show up in the export.
  */
 export async function exportEClassRecord(params) {
   const XLSX = await getXLSX()
@@ -34,41 +38,41 @@ export async function exportEClassRecord(params) {
 
   const wb = XLSX.utils.book_new()
   const periods = GRADING_PERIODS[periodType] || GRADING_PERIODS.quarterly
-  const components = framework.components
-  const weights = framework.subjectGroups.find(g => g.id === subjectArea)?.weights || {}
+  const columns = getEntryColumns(framework, subjectArea)
   const useTransmutation = framework.useTransmutation !== false
-  const transmutationTable = framework.transmutationTable || DEFAULT_TRANSMUTATION_TABLE
+  // Same table the screen uses: the framework's own, else the school-wide one (Settings), else DO 8's.
+  const transmutationTable = framework.transmutationTable || getTransmutationTable()
   const applyFinal = (initial) => useTransmutation
     ? transmute(initial, transmutationTable)
     : Math.round(Math.min(100, Math.max(0, initial)))
   const sorted = [...students].sort((a, b) => a.name.localeCompare(b.name))
 
-  // Fill in a sensible default for any component this period's saved
+  // Fill in a sensible default for any column this period's saved
   // activities config predates (e.g. a framework edited after this period's
   // activities were first set up).
   function normalizeActs(acts) {
     const out = { ...acts }
-    components.forEach(c => { if (!out[c.key] || out[c.key].length === 0) out[c.key] = [{ name: c.label, maxScore: 100 }] })
+    columns.forEach(c => { if (!out[c.key] || out[c.key].length === 0) out[c.key] = [{ name: c.label, maxScore: 100 }] })
     return out
   }
 
-  // Per-student, per-period stats for every component: sum, max, percentage
+  // Per-student, per-period stats for every column: sum, max, percentage
   // score, and weighted score — plus the Initial Grade (sum of weighted
   // scores) and whether the student has any score entered at all.
   function computeStudent(scoresForStudent, acts) {
     let initial = 0
     let hasAny = false
     const perComp = {}
-    components.forEach(c => {
+    columns.forEach(c => {
       const arr = (scoresForStudent?.[c.key]) || []
       const max = acts[c.key].reduce((s, a) => s + (a.maxScore || 0), 0)
       const sum = arr.reduce((s, v) => s + (Number(v) || 0), 0)
-      const pct = max > 0 ? Math.round((sum / max) * 10000) / 100 : 0
-      const w   = weights[c.key] || 0
-      const weighted = Math.round(pct * w * 100) / 100
+      const pctRaw = max > 0 ? (sum / max) * 100 : 0
+      const pct = Math.round(pctRaw * 100) / 100
+      const weighted = Math.round(pctRaw * (c.weight || 0) * 100) / 100
       perComp[c.key] = { sum, max, pct, weighted }
       if (arr.some(v => v !== '' && v !== 0)) hasAny = true
-      initial += weighted
+      initial += pctRaw * (c.weight || 0)
     })
     return { perComp, initial: Math.round(initial * 100) / 100, hasAny }
   }
@@ -77,7 +81,7 @@ export async function exportEClassRecord(params) {
     const acts   = normalizeActs(activitiesByPeriod[period.id] || {})
     const scores = scoresByPeriod[period.id] || {}
     const colCounts = {}
-    components.forEach(c => { colCounts[c.key] = acts[c.key].length })
+    columns.forEach(c => { colCounts[c.key] = acts[c.key].length })
 
     const rows = []
     rows.push(['', subjectName])
@@ -89,13 +93,21 @@ export async function exportEClassRecord(params) {
     rows.push(['', '', '', '', teacherName])
     rows.push([])
 
-    // Header row: activity names per component, then TOTAL/PS/WS per component
-    const h = [section, 'ID no.', 'STUDENT NAME', '']
-    components.forEach(c => {
+    // Column-group row: which component (and part) each block of columns belongs to
+    const g = [section, '', '', '']
+    columns.forEach(c => {
+      g.push(c.subKey ? `${c.componentLabel} · ${c.label}` : c.label)
+      for (let i = 1; i < colCounts[c.key] + 3; i++) g.push('')
+    })
+    rows.push(g)
+
+    // Header row: activity names per column, then TOTAL/PS/WS per column
+    const h = ['', 'ID no.', 'STUDENT NAME', '']
+    columns.forEach(c => {
       acts[c.key].forEach(a => h.push(a.name))
       h.push('TOTAL', 'PS', 'WS')
     })
-    h.push('Initial Grade', 'Quarterly Grade (' + period.label.split(' ')[0] + ')', 'Adjusted Grades', 'MARK')
+    h.push('Initial Grade', (periodType === 'trimester' ? 'Trimester' : 'Quarterly') + ' Grade (' + period.label.split(' ')[0] + ')', 'Adjusted Grades', 'MARK')
     for (let p = pIdx - 1; p >= 0; p--) h.push(periods[p].label)
     rows.push(h)
 
@@ -103,10 +115,10 @@ export async function exportEClassRecord(params) {
     // much of your final grade" — shown under each component's PS/WS columns
     const wr = new Array(h.length).fill('')
     let col = 4
-    components.forEach(c => {
+    columns.forEach(c => {
       col += colCounts[c.key]
       wr[col + 1] = 100
-      wr[col + 2] = Math.round((weights[c.key] || 0) * 100) + '%'
+      wr[col + 2] = Math.round((c.weight || 0) * 1000) / 10 + '%'
       col += 3
     })
     rows.push(wr)
@@ -115,7 +127,7 @@ export async function exportEClassRecord(params) {
     const hp = new Array(h.length).fill('')
     hp[2] = 'HIGHEST POSSIBLE SCORE'
     let col2 = 4
-    components.forEach(c => {
+    columns.forEach(c => {
       acts[c.key].forEach((a, i) => { hp[col2 + i] = a.maxScore })
       hp[col2 + colCounts[c.key]] = acts[c.key].reduce((s, a) => s + (a.maxScore || 0), 0)
       col2 += colCounts[c.key] + 3
@@ -128,7 +140,7 @@ export async function exportEClassRecord(params) {
       const finalGrade = hasAny ? applyFinal(initial) : ''
 
       const r = [idx + 1, stu.id, stu.name, '']
-      components.forEach(c => {
+      columns.forEach(c => {
         const arr = studentScores[c.key] || []
         for (let i = 0; i < colCounts[c.key]; i++) {
           const v = arr[i]
@@ -154,7 +166,7 @@ export async function exportEClassRecord(params) {
 
     rows.push([]); rows.push(['', '', 'Date Submitted:']); rows.push(['', '', 'Checked By:'])
     const ws = XLSX.utils.aoa_to_sheet(rows)
-    const compColWidths = components.flatMap(c => [...Array(colCounts[c.key]).fill({ wch: 6 }), { wch: 6 }, { wch: 5 }, { wch: 7 }])
+    const compColWidths = columns.flatMap(c => [...Array(colCounts[c.key]).fill({ wch: 6 }), { wch: 6 }, { wch: 5 }, { wch: 7 }])
     ws['!cols'] = [{ wch: 4 }, { wch: 14 }, { wch: 22 }, { wch: 10 }, ...compColWidths, { wch: 9 }, { wch: 14 }, { wch: 10 }, { wch: 10 }, ...periods.slice(0, pIdx).map(() => ({ wch: 10 }))]
     XLSX.utils.book_append_sheet(wb, ws, period.label)
   })

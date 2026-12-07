@@ -25,11 +25,11 @@ import { PageSkeleton, useToast, ToastContainer, ModalPortal } from '../componen
 import GroupedSelect from '../components/GroupedSelect'
 import {
   // Basic Ed
-  GRADING_PERIODS, WEIGHT_TABLES,
-  computeGrade, getAllGrades, saveGradeRecord, submitGrades,
+  GRADING_PERIODS,
+  getAllGrades, saveGradeRecord, submitGrades,
   getParentComposite, getCompositeConfig, computeCompositeGrade, COMPOSITE_SUBJECTS,
   getGradingFramework, computeGradeUniversal, DEFAULT_GRADING_FRAMEWORKS,
-  getSubjectAreaOptions, frameworkSupportsEntryGrid,
+  getSubjectAreaOptions, getEntryColumns, getAllEntryColumns, sumEntryColumns, buildFrameworkScores,
   // College
   COLLEGE_GRADE_SCALE, COLLEGE_SEMESTERS, SPECIAL_GRADES,
   computeCollegeGrade, getCollegeGradingFramework, DEFAULT_COLLEGE_GRADING_FRAMEWORKS,
@@ -116,19 +116,15 @@ export default function EClassRecord() {
   // weights, transmutation on/off) — falls back to the verified DO 8, s.2015
   // seed if the school hasn't configured one yet.
   const gradingFramework = getGradingFramework(activeSY.gradingFramework) || DEFAULT_GRADING_FRAMEWORKS[0]
-  // The score-entry grid below dynamically renders whatever flat components
-  // the configured framework defines (any count, any keys/labels) — covers
-  // DO 8 s.2015's WW/PT/QA, DO 015 s.2026's WW/PT/EX, and any custom
-  // framework built in Settings. A framework where a component has its own
-  // nested sub-scores (e.g. an exam broken into multiple parts) needs a
-  // different entry UI — not yet built — so we fall back to the legacy
-  // computeGrade() path for those rather than silently computing from data
-  // the teacher never had a chance to enter per sub-part.
-  // Subject areas follow the framework (Settings -> School Year -> grading framework) whenever the
-  // entry grid supports it, so the grid and the picker below always agree. Other frameworks keep
-  // the DO 8 list and the DO 8 computation path.
+  // The score-entry grid is built from the framework's entry columns (gradingEngine.js,
+  // getEntryColumns): a plain component is one column group (WW, PT, QA), a component with parts
+  // gets one column group per part (DO 015, s.2026 Examinations: ST1 / ST2 / TE). The grade is
+  // always computeGradeUniversal() with this framework, on screen and when saved.
+  // Subject areas are the framework's own subject groups, so the grid and the picker always agree.
   const { options: subjectAreaOptions } = getSubjectAreaOptions(gradingFramework)
-  const frameworkMatchesEntryUI = frameworkSupportsEntryGrid(gradingFramework)
+  // Every column any subject area can use; activities are kept for all of them.
+  const allEntryColumns = getAllEntryColumns(gradingFramework)
+  const lastComponentKey = gradingFramework.components[gradingFramework.components.length - 1]?.key
 
   // Same idea for college — resolve this school year's configured college
   // grading framework (Prelim/Midterm/Finals weights + point scale), falling
@@ -139,9 +135,26 @@ export default function EClassRecord() {
   const [gradingPeriod,      setGradingPeriod]      = useState(() => periods[0]?.id || 'Q1')
   const [subjectArea,        setSubjectArea]        = useState('')
   const [studentGrades,      setStudentGrades]      = useState([])
-  const [activities,         setActivities]         = useState({ ww: [], pt: [], qa: [] })
+  const [activities,         setActivities]         = useState({})
   const [showActivitySetup,  setShowActivitySetup]  = useState(false)
   const tableRef = useRef(null)
+
+  // Columns for the chosen subject area (all default columns until one is chosen).
+  const entryColumns = getEntryColumns(gradingFramework, subjectArea)
+
+  // The grade for one row, worked out from what is on screen. Null until a subject area is set,
+  // something is entered and every column has a highest possible score.
+  const computeRowGrade = (row) => {
+    if (!subjectArea || entryColumns.length === 0) return null
+    const hasScores = entryColumns.some(c => (row.scores?.[c.key] || []).some(v => v !== ''))
+    if (!hasScores) return null
+    const totals = sumEntryColumns(entryColumns, activities, row.scores)
+    if (!entryColumns.every(c => totals[c.key].total > 0)) return null
+    try {
+      const r = computeGradeUniversal(buildFrameworkScores(gradingFramework, subjectArea, totals), gradingFramework, subjectArea)
+      return { breakdown: r.breakdown, totals, initial: r.initial, transmuted: r.final, passed: r.passed, remarks: r.remarks }
+    } catch { return null }
+  }
 
   // ── College state ──────────────────────────────────────────
   const [collegeSemester,    setCollegeSemester]    = useState('1st_sem')
@@ -300,22 +313,22 @@ export default function EClassRecord() {
         setSubjectArea('')
       }
 
-      // Load basic ed activities
+      // Load basic ed activities: one list per entry column of this framework
       const allActs = loadActivities()
       const key = `${subj.subjectId}_${subj.sectionId}_${period}_${currentSY}`
-      const savedActs = allActs[key] || {}
-      const isEmpty = gradingFramework.components.every(c => !(savedActs[c.key]?.length))
+      const stored = allActs[key] || {}
+      // Only this framework's columns; a list saved under another framework's column is left out.
+      const savedActs = {}
+      allEntryColumns.forEach(c => { if (Array.isArray(stored[c.key])) savedActs[c.key] = stored[c.key] })
+      const isEmpty = allEntryColumns.every(c => !(savedActs[c.key]?.length))
       if (isEmpty) {
-        // Sensible starter default per component — same spirit as the old
-        // hardcoded Quiz 1/Activity 1/Quarterly Exam seed, just generic to
-        // however many components the active framework actually defines.
-        gradingFramework.components.forEach((c, i) => {
-          const isLast = i === gradingFramework.components.length - 1
-          savedActs[c.key] = [{ name: `${c.label} 1`, maxScore: isLast ? 100 : 20 }]
+        // Starter default: one item per column; the last component (the exam) out of 100.
+        allEntryColumns.forEach(c => {
+          savedActs[c.key] = [{ name: c.subKey ? c.label : `${c.label} 1`, maxScore: c.componentKey === lastComponentKey ? 100 : 20 }]
         })
       } else {
-        // Fill in any component the framework has that this saved config predates
-        gradingFramework.components.forEach(c => { if (!savedActs[c.key]) savedActs[c.key] = [] })
+        // Fill in any column the framework has that this saved config predates
+        allEntryColumns.forEach(c => { if (!savedActs[c.key]) savedActs[c.key] = [] })
       }
       setActivities(savedActs)
       buildGradeRows(getStudents(subj.gradeLevel, subj.campusKey), savedActs, subj, period)
@@ -409,38 +422,7 @@ export default function EClassRecord() {
       const scores  = [...row.scores[component]]
       scores[actIdx] = value === '' ? '' : Number(value) || 0
       row.scores = { ...row.scores, [component]: scores }
-
-      if (!isTrimester && subjectArea) {
-        const totals = {}
-        gradingFramework.components.forEach(c => {
-          const arr = row.scores[c.key] || []
-          const max = (activities[c.key] || []).reduce((s, a) => s + (a.maxScore || 0), 0)
-          totals[c.key] = { score: arr.reduce((s, v) => s + (Number(v) || 0), 0), total: max }
-        })
-
-        const hasScores = Object.values(row.scores).some(arr => (arr || []).some(v => v !== ''))
-        const allHaveMax = gradingFramework.components.every(c => totals[c.key].total > 0)
-        if (hasScores && allHaveMax) {
-          try {
-            if (frameworkMatchesEntryUI) {
-              // Use the school year's actually-configured framework (weights,
-              // transmutation on/off, custom table) — not just the do8_2015 default.
-              const r = computeGradeUniversal(totals, gradingFramework, subjectArea)
-              row.computed = {
-                breakdown: r.breakdown,
-                weights: gradingFramework.subjectGroups.find(g => g.id === subjectArea)?.weights,
-                initial: r.initial, transmuted: r.final, passed: r.passed, remarks: r.remarks,
-              }
-            } else {
-              // Configured framework doesn't match this flat entry grid's
-              // shape (e.g. a component with nested exam sub-scores) — fall
-              // back to the verified DO 8, s.2015 defaults rather than
-              // compute from a mismatched framework.
-              row.computed = computeGrade(totals, subjectArea)
-            }
-          } catch { row.computed = null }
-        }
-      }
+      // The grade itself is worked out at render time (computeRowGrade), quarterly or trimester.
       updated[studentIdx] = row
 
       // Auto-save draft
@@ -501,17 +483,17 @@ export default function EClassRecord() {
   // ── Basic Ed save draft ────────────────────────────────────
   const handleSaveDraft = () => {
     if (!subjectArea) { addToast('Please select a subject area first', 'error'); return }
+    if (!gradingFramework.subjectGroups.some(g => g.id === subjectArea)) {
+      addToast('This subject area is not part of the grading framework. Ask the principal to set it again in Subject Load.', 'error')
+      return
+    }
     setSaving(true)
     let count = 0
     studentGrades.forEach(row => {
-      const hasAny = Object.values(row.scores).some(arr => (arr || []).some(v => v !== ''))
+      const hasAny = entryColumns.some(c => (row.scores[c.key] || []).some(v => v !== ''))
       if (!hasAny) return
-      const scores = {}
-      gradingFramework.components.forEach(c => {
-        const arr = row.scores[c.key] || []
-        const max = (activities[c.key] || []).reduce((s, a) => s + (a.maxScore || 0), 0)
-        scores[c.key] = { score: arr.reduce((s, v) => s + (Number(v) || 0), 0), total: max }
-      })
+      const totals = sumEntryColumns(entryColumns, activities, row.scores)
+      const scores = buildFrameworkScores(gradingFramework, subjectArea, totals)
       saveGradeRecord({
         studentId: row.studentId, studentName: row.studentName,
         subjectId: selectedSubject.subjectId, subjectName: selectedSubject.subjectName,
@@ -646,7 +628,7 @@ export default function EClassRecord() {
 
   // ── Computed stats ─────────────────────────────────────────
   const filledCount   = studentGrades.filter(r => Object.values(r.scores || {}).some(arr => (arr || []).some(v => v !== ''))).length
-  const computedCount = studentGrades.filter(r => r.computed).length
+  const computedCount = studentGrades.filter(r => computeRowGrade(r)).length
   const draftCount    = studentGrades.filter(r => r.status === 'draft' && Object.values(r.scores || {}).some(arr => (arr || []).some(v => v !== ''))).length
 
   const collegeFilledCount  = collegeRows.filter(r => Object.values(r.scores || {}).some(v => v !== '') || r.specialGrade).length
@@ -659,15 +641,18 @@ export default function EClassRecord() {
   // VIEW: Grade Entry (subject selected)
   // ═══════════════════════════════════════════════════════════
   if (selectedSubject) {
-    // Weights shown in the "max score" row come from the school year's
-    // actually-configured framework, not the hardcoded DO 8, s.2015
-    // WEIGHT_TABLES constant — a custom framework's weights now display
-    // correctly here instead of always showing the DO 8 default.
-    const weights = gradingFramework.subjectGroups.find(g => g.id === subjectArea)?.weights || WEIGHT_TABLES[subjectArea]
+    // Weights come from the school year's configured framework. The "max score" row shows each
+    // column's share of the Initial Grade (an exam part: exam weight x part weight).
+    const subjectGroup = gradingFramework.subjectGroups.find(g => g.id === subjectArea) || null
+    const weights = subjectGroup?.weights || null
     const colCounts = {}
-    gradingFramework.components.forEach(c => { colCounts[c.key] = (activities[c.key] || []).length })
+    entryColumns.forEach(c => { colCounts[c.key] = (activities[c.key] || []).length })
     const totalColCount = Object.values(colCounts).reduce((s, n) => s + n, 0)
     const componentPalette = COMPONENT_TONES
+    // Parts of one component (ST1 / ST2 / TE) share the component's colour.
+    const toneOf = (col) => componentPalette[Math.max(0, gradingFramework.components.findIndex(c => c.key === col.componentKey)) % componentPalette.length]
+    const pctLabel = (w) => `${Math.round(w * 1000) / 10}%`
+    const gradedRows = studentGrades.map(r => ({ ...r, computed: computeRowGrade(r) }))
 
     const semesterLabel = COLLEGE_SEMESTERS.find(s => s.id === collegeSemester)?.label ?? collegeSemester
 
@@ -706,16 +691,6 @@ export default function EClassRecord() {
 
         {/* ── Config panel ──────────────────────────────────── */}
         <div className="card p-4 space-y-3">
-          {/* Trimester notice (Basic Ed only) */}
-          {!isCollege && isTrimester && (
-            <div className="flex items-center gap-2 p-3 bg-[var(--color-warning-light)] border border-[var(--color-warning-border)] rounded-xl text-xs text-[var(--color-warning-text)]">
-              <AlertCircle className="w-4 h-4 flex-shrink-0" />
-              Trimester mode — DepEd Order No. 015, s.2026 restructures grade components to
-              Written/Oral Works, Product/Performance Tasks, and Examinations (ST1+ST2+TE) for
-              SY 2026-2027. Score entry below still uses the WW/PT/QA layout; a dedicated
-              WW/PT/EX entry screen is planned separately.
-            </div>
-          )}
 
           {isCollege ? (
             /* ── College config ── */
@@ -773,7 +748,8 @@ export default function EClassRecord() {
                     </div>
                   ) : (
                     // Not set by principal — teacher can select manually
-                    <GroupedSelect value={subjectArea} onChange={setSubjectArea}
+                    // GroupedSelect uses 'all' for "nothing picked"; the page keeps '' for that.
+                    <GroupedSelect value={subjectArea || 'all'} onChange={v => setSubjectArea(v === 'all' ? '' : v)}
                       allLabel="Select subject area..."
                       options={subjectAreaOptions.map(sa => ({ value: sa.id, label: sa.label }))} />
                   )}
@@ -789,9 +765,17 @@ export default function EClassRecord() {
               {subjectArea && weights && (
                 <div className="pt-3 border-t border-[var(--color-border)] flex flex-wrap gap-4 text-xs text-[var(--color-text-muted)]">
                   <span className="flex items-center gap-1"><Info className="w-3 h-3" /> Weights:</span>
-                  {gradingFramework.components.map(c => (
-                    <span key={c.key}>{c.label}: <strong className="text-[var(--color-text-primary)]">{Math.round((weights[c.key] || 0) * 100)}%</strong></span>
-                  ))}
+                  {gradingFramework.components.filter(c => weights[c.key]).map(c => {
+                    const parts = c.subcomponents?.length ? (subjectGroup?.subcomponentOverrides?.[c.key] || c.subcomponents) : null
+                    return (
+                      <span key={c.key}>
+                        {c.label}: <strong className="text-[var(--color-text-primary)]">{pctLabel(weights[c.key])}</strong>
+                        {parts && parts.length > 1 && (
+                          <span> ({parts.map(p => `${p.label} ${pctLabel(p.weight)}`).join(' · ')})</span>
+                        )}
+                      </span>
+                    )
+                  })}
                 </div>
               )}
             </div>
@@ -979,22 +963,27 @@ export default function EClassRecord() {
             ) : (
               <div className="min-w-0 card overflow-hidden" ref={tableRef}>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-xs" style={{ minWidth: `${300 + (totalColCount + gradingFramework.components.length * 3 + 4) * 60}px` }}>
+                  <table className="w-full text-xs" style={{ minWidth: `${300 + (totalColCount + entryColumns.length * 3 + 4) * 60}px` }}>
                     <thead>
                       <tr className="bg-[var(--color-bg-subtle)]">
                         <th className="px-2 py-2 text-left font-semibold text-[var(--color-text-primary)] border-b border-[var(--color-border)] sticky left-0 bg-[var(--color-bg-subtle)] z-10" rowSpan={2} style={{ minWidth: 30 }}>#</th>
                         <th className="px-2 py-2 text-left font-semibold text-[var(--color-text-primary)] border-b border-[var(--color-border)] sticky left-8 bg-[var(--color-bg-subtle)] z-10" rowSpan={2} style={{ minWidth: 180 }}>Student Name</th>
-                        {gradingFramework.components.map((c, ci) => colCounts[c.key] > 0 && (
-                          <th key={c.key} colSpan={colCounts[c.key] + 3} className={`px-2 py-2 text-center font-bold ${componentPalette[ci % componentPalette.length].text} border-b border-l border-[var(--color-border)] ${componentPalette[ci % componentPalette.length].headBg}`}>
-                            {c.label.toUpperCase()}
+                        {entryColumns.map(col => (
+                          <th key={col.key} colSpan={colCounts[col.key] + 3} className={`px-2 py-2 text-center font-bold ${toneOf(col).text} border-b border-l border-[var(--color-border)] ${toneOf(col).headBg}`}>
+                            {col.subKey ? (
+                              <>
+                                <span className="block text-[10px] font-semibold opacity-80">{col.componentLabel.toUpperCase()}</span>
+                                {col.label.toUpperCase()}
+                              </>
+                            ) : col.label.toUpperCase()}
                           </th>
                         ))}
                         <th className="px-2 py-2 text-center font-bold border-b border-l border-[var(--color-border)]" rowSpan={2}>Initial</th>
                         <th className="px-2 py-2 text-center font-bold border-b border-l border-[var(--color-border)]" rowSpan={2}>Grade</th>
                       </tr>
                       <tr className="bg-[color-mix(in_srgb,var(--color-bg-subtle)_60%,transparent)]">
-                        {gradingFramework.components.map((c, ci) => {
-                          const clr = componentPalette[ci % componentPalette.length]
+                        {entryColumns.map((c, ci) => {
+                          const clr = toneOf(c)
                           return (
                             <Fragment key={c.key}>
                               {(activities[c.key] || []).map((a, i) => (
@@ -1010,14 +999,14 @@ export default function EClassRecord() {
                       {/* Highest Possible Score row */}
                       <tr className="bg-[var(--color-warning-light)]">
                         <td colSpan={2} className="px-2 py-1.5 text-[10px] font-bold text-[var(--color-warning-text)] sticky left-0 bg-[var(--color-warning-light)] z-10">HIGHEST POSSIBLE SCORE</td>
-                        {gradingFramework.components.map((c, ci) => (
+                        {entryColumns.map((c, ci) => (
                           <Fragment key={c.key}>
                             {(activities[c.key] || []).map((a, i) => (
                               <td key={`m${c.key}${i}`} className={`px-1 py-1.5 text-center font-bold text-[var(--color-warning-text)] text-[10px] ${ci > 0 && i === 0 ? 'border-l border-[var(--color-border)]' : ''}`}>{a.maxScore}</td>
                             ))}
                             <td className="px-1 py-1.5 text-center font-bold text-[var(--color-warning-text)] text-[10px]">{(activities[c.key] || []).reduce((s, a) => s + (a.maxScore || 0), 0)}</td>
                             <td className="px-1 py-1.5 text-center text-[10px] text-[color-mix(in_srgb,var(--color-warning-text)_60%,transparent)]">100</td>
-                            <td className="px-1 py-1.5 text-center text-[10px] text-[color-mix(in_srgb,var(--color-warning-text)_60%,transparent)]">{weights ? `${Math.round((weights[c.key] || 0) * 100)}%` : '-'}</td>
+                            <td className="px-1 py-1.5 text-center text-[10px] text-[color-mix(in_srgb,var(--color-warning-text)_60%,transparent)]">{c.weight != null ? pctLabel(c.weight) : '-'}</td>
                           </Fragment>
                         ))}
                         <td className="px-1 py-1.5 border-l border-[var(--color-border)]" />
@@ -1025,21 +1014,22 @@ export default function EClassRecord() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--color-border)]">
-                      {studentGrades.map((row, idx) => {
+                      {gradedRows.map((row, idx) => {
                         const isLocked = row.status === 'submitted' || row.status === 'approved'
                         const compStats = {}
-                        gradingFramework.components.forEach(c => {
+                        entryColumns.forEach(c => {
                           const arr = row.scores[c.key] || []
                           const sum = arr.reduce((s, v) => s + (Number(v) || 0), 0)
                           const max = (activities[c.key] || []).reduce((s, a) => s + (a.maxScore || 0), 0)
-                          compStats[c.key] = { sum, max, ps: max > 0 ? Math.round((sum / max) * 10000) / 100 : 0 }
+                          const pct = max > 0 ? (sum / max) * 100 : 0
+                          compStats[c.key] = { sum, max, ps: Math.round(pct * 100) / 100, ws: c.weight != null ? Math.round(pct * c.weight * 100) / 100 : null }
                         })
 
                         return (
                           <tr key={row.studentId} className="hover:bg-[color-mix(in_srgb,var(--color-bg-subtle)_30%,transparent)] transition">
                             <td className="px-2 py-1 text-[var(--color-text-muted)] sticky left-0 bg-[var(--color-bg-card)] z-10">{idx + 1}</td>
                             <td className="px-2 py-1 font-medium text-[var(--color-text-primary)] whitespace-nowrap sticky left-8 bg-[var(--color-bg-card)] z-10" style={{ minWidth: 180 }}>{row.studentName}</td>
-                            {gradingFramework.components.map((c, ci) => (
+                            {entryColumns.map((c, ci) => (
                               <Fragment key={c.key}>
                                 {(row.scores[c.key] || []).map((v, i) => (
                                   <td key={`${c.key}${i}`} className={`px-0.5 py-0.5 ${ci > 0 && i === 0 ? 'border-l border-[color-mix(in_srgb,var(--color-border)_30%,transparent)]' : ''}`}>
@@ -1050,7 +1040,7 @@ export default function EClassRecord() {
                                 ))}
                                 <td className="px-1 py-1 text-center font-medium text-[var(--color-text-secondary)]">{compStats[c.key].sum || ''}</td>
                                 <td className="px-1 py-1 text-center text-[var(--color-text-muted)]">{(row.scores[c.key] || []).some(v => v !== '') ? compStats[c.key].ps.toFixed(2) : ''}</td>
-                                <td className="px-1 py-1 text-center text-[var(--color-text-muted)]">{row.computed?.breakdown?.[c.key]?.weighted != null ? row.computed.breakdown[c.key].weighted.toFixed(2) : ''}</td>
+                                <td className="px-1 py-1 text-center text-[var(--color-text-muted)]">{row.computed && compStats[c.key].ws != null ? compStats[c.key].ws.toFixed(2) : ''}</td>
                               </Fragment>
                             ))}
                             <td className="px-2 py-1 text-center font-mono border-l border-[var(--color-border)]">{row.computed ? row.computed.initial : ''}</td>
@@ -1097,6 +1087,7 @@ export default function EClassRecord() {
               <ActivitySetupModal
                 activities={activities}
                 framework={gradingFramework}
+                columns={subjectArea ? entryColumns : allEntryColumns}
                 onSave={saveActivityConfig}
                 onClose={() => setShowActivitySetup(false)}
               />
@@ -1281,15 +1272,19 @@ export default function EClassRecord() {
 // ═══════════════════════════════════════════════════════════════
 // Activity Setup Modal (Basic Ed only)
 // ═══════════════════════════════════════════════════════════════
-function ActivitySetupModal({ activities, framework, onSave, onClose }) {
+function ActivitySetupModal({ activities, framework, columns, onSave, onClose }) {
+  // Edits every list the page holds; only `columns` (this subject area's) are shown.
   const [draft, setDraft] = useState(() => {
     const init = {}
-    framework.components.forEach(c => { init[c.key] = [...(activities[c.key] || [])] })
+    Object.keys(activities).forEach(k => { init[k] = [...(activities[k] || [])] })
+    columns.forEach(c => { if (!init[c.key]) init[c.key] = [] })
     return init
   })
+  const lastComponentKey = framework.components[framework.components.length - 1]?.key
 
   const addActivity = (component) => {
-    const defaultMax = component === framework.components[framework.components.length - 1].key ? 100 : 20
+    const col = columns.find(c => c.key === component)
+    const defaultMax = col?.componentKey === lastComponentKey ? 100 : 20
     setDraft(prev => ({
       ...prev,
       [component]: [...prev[component], { name: `Item ${prev[component].length + 1}`, maxScore: defaultMax }]
@@ -1351,12 +1346,15 @@ function ActivitySetupModal({ activities, framework, onSave, onClose }) {
             </button>
           </div>
           <div className="p-4 space-y-5 max-h-[60vh] overflow-y-auto">
-            {framework.components.map((c, ci) => (
-              <Fragment key={c.key}>
-                {ci > 0 && <div className="border-t border-[var(--color-border)]" />}
-                {renderSection(c.label, c.key, componentColors[ci % componentColors.length])}
-              </Fragment>
-            ))}
+            {columns.map((c, ci) => {
+              const compIdx = Math.max(0, framework.components.findIndex(x => x.key === c.componentKey))
+              return (
+                <Fragment key={c.key}>
+                  {ci > 0 && <div className="border-t border-[var(--color-border)]" />}
+                  {renderSection(c.subKey ? `${c.componentLabel} · ${c.label}` : c.label, c.key, componentColors[compIdx % componentColors.length])}
+                </Fragment>
+              )
+            })}
           </div>
           <div className="flex justify-end gap-2 p-4 border-t border-[var(--color-border)]">
             <button onClick={onClose} className="btn-cancel">Cancel</button>
