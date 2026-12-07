@@ -5,7 +5,7 @@ import { useReactToPrint } from 'react-to-print'
 import {
   Search, Users, Eye, Printer, Download,
   GraduationCap, MapPin, BookOpen, X, ChevronRight,
-  Clock, CheckCircle, XCircle, FileText
+  Clock, CheckCircle, XCircle, FileText, Wand2
 } from 'lucide-react'
 // Students are derived from approved localStorage submissions
 // mockStudents / mockEnrollments are cleared — no longer imported
@@ -14,13 +14,15 @@ import { exportToExcel, exportMultipleSheets } from '../utils/exportToExcel'
 import PrintableStudent from '../components/PrintableStudent'
 import { useLocation } from 'react-router-dom'
 import { PROG_COLORS } from '../components/SchoolComponents'
-import { useToast, ToastContainer, PageSkeleton, EmptyState, ModalPortal } from '../components/UIComponents'
+import { useToast, ToastContainer, PageSkeleton, EmptyState, ModalPortal, ConfirmDialog } from '../components/UIComponents'
 import { useAppConfig } from '../context/AppConfigContext'
 import GradeLevelSelect from '../components/GradeLevelSelect'
 import GroupedSelect from '../components/GroupedSelect'
+import SectionAssignModal from '../components/SectionAssignModal'
 import { SortTh, Pager, useTablePaging } from '../components/DataTable'
 import { useCampusFilter } from '../context/CampusFilterContext'
-import { getSubjectLoadData } from '../utils/subjectLoadBridge'
+import { getSubjectLoadData, getLegacyMaxPerSection } from '../utils/subjectLoadBridge'
+import { toSectionRecords, countBySection, sectionStatuses, effectiveCapacity, assignDecision } from '../utils/sectionCapacity'
 import { ensureStudentIds } from '../utils/enrollmentBridge'
 import { useChartTheme } from '../hooks/useChartTheme'
 
@@ -649,6 +651,8 @@ export default function Students() {
   const [selectedStudent, setSelectedStudent]   = useState(null)
   const [showModal, setShowModal]               = useState(false)
   const [studentToPrint, setStudentToPrint]     = useState(null)
+  const [showAssign, setShowAssign]         = useState(false)  // bulk Assign sections window
+  const [pendingAssign, setPendingAssign]       = useState(null)   // { stu, name, count, capacity } while "Assign anyway?" is open
   const printRef = useRef()
   const { campusFilter } = useCampusFilter()
   const [loading, setLoading] = useState(true)
@@ -694,19 +698,69 @@ export default function Students() {
     return names
   }
 
-  const sectionCount = (stu, name) => students.filter(x =>
-    x.academic.campus === stu.academic.campus && x.academic.gradeLevel === stu.academic.gradeLevel &&
-    x.academic.schoolYear === stu.academic.schoolYear && x.academic.section === name).length
+  // Seats for this student's level: Settings number → campus default → old Subject Load max → 40.
+  const capacityFor = (stu) => {
+    const { campus, gradeLevel, schoolYear } = stu.academic
+    const camp = activeCampuses.find(c => c.name === campus)
+    if (!camp) return effectiveCapacity(null, null)
+    const legacy = getLegacyMaxPerSection(camp.key, schoolYear || getCampusCurrentSchoolYear(camp.key))
+    return effectiveCapacity(getConfiguredSectionCapacity(camp.key, gradeLevel), legacy)
+  }
 
-  const assignSection = (stu, name) => {
+  // Head count per section: same campus, level and school year; withdrawn / rejected never count.
+  const sectionCountsFor = (stu) => countBySection(toSectionRecords(enrollments), {
+    campus: stu.academic.campus, level: stu.academic.gradeLevel, schoolYear: stu.academic.schoolYear,
+  })
+
+  // `override` = an Admin / Technical Admin confirmed "Assign anyway?" for a full section.
+  const assignSection = (stu, name, override = false) => {
     try {
       const subs = JSON.parse(localStorage.getItem('almirene_submissions') || '[]')
-      const next = subs.map(x => (x.id || x.referenceNumber) === stu.id ? { ...x, enrollment: { ...(x.enrollment || {}), section: name } } : x)
+      const next = subs.map(x => {
+        if ((x.id || x.referenceNumber) !== stu.id) return x
+        const enrollment = { ...(x.enrollment || {}), section: name }
+        if (override && name) enrollment.overCapacityOverride = true
+        else delete enrollment.overCapacityOverride
+        return { ...x, enrollment }
+      })
       localStorage.setItem('almirene_submissions', JSON.stringify(next))
       window.dispatchEvent(new Event('almirene_enrollment_updated'))
       setSelectedStudent(prev => prev && prev.id === stu.id ? { ...prev, academic: { ...prev.academic, section: name } } : prev)
       addToast(name ? `Section set to ${name}` : 'Section cleared', 'success')
     } catch { addToast('Could not save the section', 'error') }
+  }
+
+  // Many students at once (auto-assign, bulk move, undo): one read, one write, one refresh.
+  // changes = [{ id, section, override }]. Returns the previous values in the same shape, so Undo is just another batch.
+  const applySectionBatch = (changes) => {
+    const prev = []
+    try {
+      const byId = new Map(changes.map(c => [c.id, c]))
+      const subs = JSON.parse(localStorage.getItem('almirene_submissions') || '[]')
+      const next = subs.map(x => {
+        const key = x.id || x.referenceNumber
+        const c = byId.get(key)
+        if (!c) return x
+        prev.push({ id: key, section: x.enrollment?.section || '', override: !!x.enrollment?.overCapacityOverride })
+        const enrollment = { ...(x.enrollment || {}), section: c.section }
+        if (c.override && c.section) enrollment.overCapacityOverride = true
+        else delete enrollment.overCapacityOverride
+        return { ...x, enrollment }
+      })
+      localStorage.setItem('almirene_submissions', JSON.stringify(next))
+      window.dispatchEvent(new Event('almirene_enrollment_updated'))
+    } catch { addToast('Could not save the sections', 'error') }
+    return prev
+  }
+
+  // Every section change goes through here so a full section is checked in one place.
+  const requestSection = (stu, name) => {
+    const counts = sectionCountsFor(stu)
+    const capacity = capacityFor(stu)
+    const decision = assignDecision({ counts, capacity, section: name, current: stu.academic.section || '', role: user?.role })
+    if (decision === 'ok') return assignSection(stu, name)
+    if (decision === 'confirm') return setPendingAssign({ stu, name, count: counts[name] || 0, capacity })
+    addToast(`${name} is full (${counts[name] || 0}/${capacity}). Choose another section or ask an Admin.`, 'error')
   }
 
   const isCampusLocked = user?.role === 'registrar_college' || user?.role === 'registrar_basic' || user?.role === 'principal_basic' || user?.role === 'program_head'
@@ -738,6 +792,23 @@ export default function Students() {
       (gradeLevelFilter === 'all' || s.academic.gradeLevel === gradeLevelFilter)
     )
   })
+
+  // Bulk Assign sections: the same students this role may see, for the campus chosen in the header
+  const assignScope = roleFiltered.filter(s => effectiveCampusName === 'all' || s.academic.campus === effectiveCampusName)
+  const assignModal = canAssignSection ? (
+    <SectionAssignModal
+      open={showAssign} onClose={() => setShowAssign(false)}
+      students={assignScope} role={user?.role}
+      getOptions={sectionOptionsFor} getCapacity={capacityFor} getCounts={sectionCountsFor}
+      onApply={applySectionBatch} addToast={addToast}
+    />
+  ) : null
+  const assignButton = canAssignSection ? (
+    <button onClick={() => setShowAssign(true)}
+      className="self-start sm:self-auto flex items-center gap-1.5 px-4 py-2 text-sm border border-[var(--color-border)] text-[var(--color-text-primary)] bg-[var(--color-bg-card)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition font-medium">
+      <Wand2 className="w-4 h-4" /> Assign sections
+    </button>
+  ) : null
 
   // Sort + page the filtered list (back to page 1 when a filter, the search or the campus changes)
   const { rows, sort, onSort, page, pageCount, total, setPage, pageSize, setPageSize } = useTablePaging(filtered, {
@@ -911,10 +982,13 @@ export default function Students() {
               {getSchoolYearLabel(shownCampuses.length === 1 ? shownCampuses[0].key : 'all')} · {shownCampuses.length === 1 ? `${shownCampuses[0].name} student overview` : 'School-wide student overview across all campuses'}
             </p>
           </div>
-          <button onClick={handleAdminExport}
-            className="self-start sm:self-auto flex items-center gap-1.5 px-4 py-2 text-sm bg-[var(--color-action)] text-[var(--color-action-contrast)] rounded-lg hover:bg-[var(--color-action-hover)] transition font-medium">
-            <Download className="w-4 h-4" /> Export All
-          </button>
+          <div className="flex flex-wrap gap-2 self-start sm:self-auto">
+            {assignButton}
+            <button onClick={handleAdminExport}
+              className="self-start sm:self-auto flex items-center gap-1.5 px-4 py-2 text-sm bg-[var(--color-action)] text-[var(--color-action-contrast)] rounded-lg hover:bg-[var(--color-action-hover)] transition font-medium">
+              <Download className="w-4 h-4" /> Export All
+            </button>
+          </div>
         </div>
 
         {/* One block per campus, each split into Basic Ed + College */}
@@ -949,6 +1023,7 @@ export default function Students() {
           </div>
         ))}
 
+        {assignModal}
         <ToastContainer toasts={toasts} onRemove={removeToast} />
       </div>
     )
@@ -959,6 +1034,7 @@ export default function Students() {
   // ══════════════════════════════════════════════════════════════════
   return (
     <div className="animate-fade-in space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
       <div>
         <h1 className="text-2xl sm:text-3xl font-bold text-[var(--color-text-primary)]">
           {(user?.role === 'registrar_college' || user?.role === 'program_head') ? 'College Students' : (user?.role === 'registrar_basic' || user?.role === 'principal_basic') ? 'Basic Ed Students' : 'Students'}
@@ -968,6 +1044,8 @@ export default function Students() {
             : (user?.role === 'registrar_basic' || user?.role === 'principal_basic') ? 'All enrolled basic education students for your campus'
             : 'View and manage enrolled students'}
         </p>
+      </div>
+      {assignButton}
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -1253,18 +1331,35 @@ export default function Students() {
                 ]} />
                 {canAssignSection && (() => {
                   const opts = sectionOptionsFor(selectedStudent)
+                  const capacity = capacityFor(selectedStudent)
+                  const canOverride = user?.role === 'admin' || user?.role === 'technical_admin'
+                  const statuses = sectionStatuses(opts, sectionCountsFor(selectedStudent), capacity, selectedStudent.academic.section || '')
+                  const anyFull = statuses.some(x => x.full)
                   return (
                     <div className="mt-3 max-w-sm">
                       <p className="text-xs text-[var(--color-text-muted)] mb-1">Section</p>
                       {opts.length === 0 ? (
                         <p className="text-xs text-[var(--color-text-muted)]">No sections configured for this level yet (Settings → Grade Levels).</p>
                       ) : (
-                        <GroupedSelect
-                          value={selectedStudent.academic.section || 'all'}
-                          onChange={v => assignSection(selectedStudent, v === 'all' ? '' : v)}
-                          allLabel="Not assigned"
-                          options={opts.map(n => ({ value: n, label: `${n} (${sectionCount(selectedStudent, n)} students)` }))}
-                        />
+                        <>
+                          <GroupedSelect
+                            value={selectedStudent.academic.section || 'all'}
+                            onChange={v => requestSection(selectedStudent, v === 'all' ? '' : v)}
+                            allLabel="Not assigned"
+                            options={statuses.map(x => ({
+                              value: x.name,
+                              label: `${x.name} · ${x.count}/${x.capacity}${x.full ? ' · Full' : ''}`,
+                              disabled: x.full && !canOverride,
+                            }))}
+                          />
+                          {anyFull && (
+                            <p className="text-xs text-[var(--color-text-muted)] mt-1.5">
+                              {canOverride
+                                ? 'A full section asks for confirmation before it takes another student.'
+                                : 'Full sections cannot be chosen. Ask an Admin if a student must go in one.'}
+                            </p>
+                          )}
+                        </>
                       )}
                     </div>
                   )
@@ -1294,6 +1389,17 @@ export default function Students() {
         </div>
       </ModalPortal>
       )}
+
+      {assignModal}
+
+      <ConfirmDialog
+        open={!!pendingAssign}
+        title="Assign anyway?"
+        message={pendingAssign ? `${pendingAssign.name} is full (${pendingAssign.count}/${pendingAssign.capacity} seats). Assigning this student puts it over capacity.` : ''}
+        confirmLabel="Assign anyway"
+        onConfirm={() => { const p = pendingAssign; setPendingAssign(null); if (p) assignSection(p.stu, p.name, true) }}
+        onCancel={() => setPendingAssign(null)}
+      />
 
       {studentToPrint && (
         <div

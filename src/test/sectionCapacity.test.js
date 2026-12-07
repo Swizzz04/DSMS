@@ -146,3 +146,38 @@ describe('section generation uses seats per level', () => {
     expect(again).toEqual(first)
   })
 })
+
+// ── Enforcement in Students (6.1 step 2) ────────────────────────────────────────────────────────
+import { effectiveCapacity, assignDecision, OVERRIDE_ROLES } from '../utils/sectionCapacity'
+
+describe('effectiveCapacity: Settings → old max → 40', () => {
+  it('prefers the Settings number', () => expect(effectiveCapacity(30, 25)).toBe(30))
+  it('falls back to the old per-year max', () => expect(effectiveCapacity(null, 25)).toBe(25))
+  it('falls back to 40', () => { expect(effectiveCapacity(null, null)).toBe(40); expect(effectiveCapacity(undefined, 'x')).toBe(40) })
+})
+
+describe('assignDecision (D2: registrars blocked, Admin / Technical Admin confirm)', () => {
+  const counts = { A: 40, B: 12 }
+  const d = (section, role, current = '') => assignDecision({ counts, capacity: 40, section, current, role })
+  it('a section with room is fine for everyone', () => {
+    ;['registrar_basic', 'registrar_college', 'admin', 'technical_admin'].forEach(r => expect(d('B', r)).toBe('ok'))
+  })
+  it('a full section blocks registrars', () => {
+    expect(d('A', 'registrar_basic')).toBe('blocked')
+    expect(d('A', 'registrar_college')).toBe('blocked')
+  })
+  it('a full section asks Admin and Technical Admin to confirm', () => {
+    expect(d('A', 'admin')).toBe('confirm')
+    expect(d('A', 'technical_admin')).toBe('confirm')
+    expect(OVERRIDE_ROLES).toEqual(['admin', 'technical_admin'])
+  })
+  it('keeping the current section or clearing it is never blocked', () => {
+    expect(d('A', 'registrar_basic', 'A')).toBe('ok')
+    expect(d('', 'registrar_basic', 'A')).toBe('ok')
+  })
+  it('an unknown role cannot override', () => expect(d('A', undefined)).toBe('blocked'))
+  it('over-capacity after a lowered limit: nobody removed, new ones blocked', () => {
+    expect(assignDecision({ counts: { A: 30 }, capacity: 25, section: 'A', current: 'A', role: 'registrar_basic' })).toBe('ok')
+    expect(assignDecision({ counts: { A: 30 }, capacity: 25, section: 'A', current: '', role: 'registrar_basic' })).toBe('blocked')
+  })
+})
