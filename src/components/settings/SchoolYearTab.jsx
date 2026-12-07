@@ -25,7 +25,7 @@ import GroupedSelect from '../GroupedSelect'
 import DatePicker from '../DatePicker'
 import AccordionBody from '../AccordionBody'
 import { getGradingFrameworks, getCollegeGradingFrameworks } from '../../engines/gradingEngine'
-import { hasDeptStarted, hasStartDatePassed, findLockedChanges, describeLockedChanges } from '../../utils/schoolYearLock'
+import { hasDeptStarted, hasStartDatePassed, isStatusLocked, findLockedChanges, describeLockedChanges } from '../../utils/schoolYearLock'
 
 const clone = (list) => JSON.parse(JSON.stringify(list || []))
 const sameLists = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -550,6 +550,10 @@ function CampusSchoolYears({
         const gradingLocked = hasDeptStarted(savedSY, dept)
         const startLocked   = hasStartDatePassed(savedSY, dept)
         const savedStart    = savedSY?.[key]?.startDate
+        // Once Active or Completed, the status can't go back to Upcoming
+        const statusOptions = isStatusLocked(savedSY)
+          ? STATUS_OPTIONS.map(o => o.value === 'upcoming' ? { ...o, disabled: true } : o)
+          : STATUS_OPTIONS
         return (
           <ModalPortal>
             <div className="modal-backdrop-center">
@@ -585,7 +589,7 @@ function CampusSchoolYears({
 
                 <label className="form-label mb-1.5">Status</label>
                 <div className="mb-4">
-                  <GroupedSelect value={editSY.status} onChange={v => setEditSY({ ...editSY, status: v })} allLabel={null} options={STATUS_OPTIONS} />
+                  <GroupedSelect value={editSY.status} onChange={v => setEditSY({ ...editSY, status: v })} allLabel={null} options={statusOptions} />
                 </div>
 
                 {dept === 'basic_ed' && (

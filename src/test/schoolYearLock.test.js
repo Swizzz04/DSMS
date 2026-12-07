@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   hasDeptStarted, hasStartDatePassed, findLockedChanges, describeLockedChanges,
-  frameworksInUse, changedLockedFrameworks, gradingValue,
+  frameworksInUse, changedLockedFrameworks, gradingValue, isStatusLocked,
 } from '../utils/schoolYearLock'
 
 const TODAY = '2026-12-07'
@@ -113,5 +113,26 @@ describe('changedLockedFrameworks', () => {
     expect(changedLockedFrameworks([fw('a'), fw('b')], [fw('a', 0.4), fw('b', 0.9)], inUse)).toEqual(['A'])
     expect(changedLockedFrameworks([fw('a')], [], inUse)).toEqual(['A'])
     expect(changedLockedFrameworks([fw('a')], [fw('a'), fw('c')], inUse)).toEqual([])
+  })
+})
+
+describe('status can\'t go back to Upcoming once Active or Completed', () => {
+  it('Active -> Upcoming is refused even when the start date is still in the future', () => {
+    const saved = future({ status: 'active' })
+    const p = findLockedChanges([saved], [{ ...saved, status: 'upcoming' }], { today: TODAY })
+    expect(p.map(x => x.field)).toContain('status')
+  })
+  it('Completed -> Upcoming is refused', () => {
+    const p = findLockedChanges([sy({ status: 'completed' })], [sy({ status: 'upcoming' })], { today: TODAY })
+    expect(p.map(x => x.field)).toContain('status')
+  })
+  it('Active <-> Completed is fine, and an Upcoming year stays free', () => {
+    expect(findLockedChanges([sy({ status: 'active' })], [sy({ status: 'completed' })], { today: TODAY })).toEqual([])
+    expect(findLockedChanges([future()], [future({ status: 'active' })], { today: TODAY })).toEqual([])
+  })
+  it('isStatusLocked', () => {
+    expect(isStatusLocked(sy({ status: 'active' }))).toBe(true)
+    expect(isStatusLocked(future())).toBe(false)
+    expect(isStatusLocked(null)).toBe(false)
   })
 })

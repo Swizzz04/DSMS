@@ -1661,12 +1661,12 @@ export default function Settings() {
             const inUse = frameworksInUse({ campuses, schoolWideYears: schoolWideSchoolYears, campusSchoolYears })
             const basicLockedBy   = activeFramework ? inUse.basic[activeFramework.id] : null
             const collegeLockedBy = activeCollegeFramework ? inUse.college[activeCollegeFramework.id] : null
-            const lockNotice = (where) => (
+            const lockNotice = () => (
               <div className="flex items-start gap-2 p-3 mb-4 rounded-xl border border-[var(--color-warning-border)] bg-[var(--color-warning-light)] text-xs text-[var(--color-warning-text)]">
                 <Lock className="w-4 h-4 flex-shrink-0 mt-0.5" />
                 <span>
-                  <strong>View only.</strong> Used by a school year that has started: {where.join(', ')}.
-                  It can't be edited or deleted. To change it, use Duplicate as New Framework and assign the copy to a future school year.
+                  <strong>View only.</strong> A school year that has started uses this framework, so it can't be edited or deleted.
+                  To change it, use Duplicate as New Framework and assign the copy to a future school year.
                 </span>
               </div>
             )
@@ -1725,7 +1725,7 @@ export default function Settings() {
                 ))}
               </div>
 
-              {basicLockedBy && lockNotice(basicLockedBy)}
+              {basicLockedBy && lockNotice()}
 
               <fieldset disabled={!!basicLockedBy} className="min-w-0 border-0 p-0 m-0 disabled:opacity-70">
               {/* Label + delete */}
@@ -1940,7 +1940,7 @@ export default function Settings() {
                 </div>
               )}
 
-              {collegeLockedBy && lockNotice(collegeLockedBy)}
+              {collegeLockedBy && lockNotice()}
 
               <fieldset disabled={!!collegeLockedBy} className="min-w-0 border-0 p-0 m-0 disabled:opacity-70">
               <div className="flex items-center justify-between mb-1.5">
