@@ -13,7 +13,7 @@ import { useCampusFilter } from '../context/CampusFilterContext'
 import { useAuth } from '../context/AuthContext'
 import GradeLevelsTab from '../components/settings/GradeLevelsTab'
 import SchoolYearTab from '../components/settings/SchoolYearTab'
-import { DEFAULT_DISCOUNTS, applyDiscountsCascading, FEE_STRUCTURE as DEFAULT_FEE_STRUCTURE, CUSTOM_FEE_ID_START, previewCollegeFee, getLoadStatus, ROLE_DEFINITIONS, CLEARANCE_DEPARTMENT_SCOPES, CLEARANCE_DUTY_ROLE_ACCESS, MODULE_DUTY_OPTIONS, getClearanceDutyOptions, getClearanceDepartments, getUserPermissions, getCustomRoles, getAllRoleDefinitions, ALL_PAGES, ALL_TABS as ALL_SETTINGS_TABS, DEFAULT_PERMISSIONS, DEFAULT_WEBSITE_CONTENT, DEFAULT_MINIMUM_PAYMENT, getDueDatePolicy, resolveDueDate, todayYMD } from '../config/appConfig'
+import { DEFAULT_DISCOUNTS, applyDiscountsCascading, FEE_STRUCTURE as DEFAULT_FEE_STRUCTURE, CUSTOM_FEE_ID_START, previewCollegeFee, getLoadStatus, ROLE_DEFINITIONS, CLEARANCE_DEPARTMENT_SCOPES, CLEARANCE_DUTY_ROLE_ACCESS, MODULE_DUTY_OPTIONS, getClearanceDutyOptions, getClearanceDepartments, getUserPermissions, getCustomRoles, getAllRoleDefinitions, ALL_PAGES, ALL_TABS as ALL_SETTINGS_TABS, DEFAULT_PERMISSIONS, DEFAULT_WEBSITE_CONTENT, DEFAULT_MINIMUM_PAYMENT, getDueDatePolicy, resolveDueDate, todayYMD, getExtensionPolicy, sanitizeExtensionPolicy, MAX_EXTENSION_QUICK_BUTTONS, MAX_EXTENSION_DAYS_SETTING, EXTENSION_OTHER_REASON } from '../config/appConfig'
 import GroupedSelect from '../components/GroupedSelect'
 import PromptDialog from '../components/PromptDialog'
 import SlidingTabs from '../components/SlidingTabs'
@@ -1491,6 +1491,15 @@ export default function Settings() {
   const [duePolicy,       setDuePolicy]       = useState(() => getDueDatePolicy(settingsCampusName))
   const [dueError,        setDueError]        = useState('')
   const patchDuePolicy = (patch) => { setDuePolicy(p => ({ ...p, ...patch })); setCashierSaved(false); setDueError('') }
+  // Due-date extension settings (campus-scoped): what Payments -> Extend Due Date offers (Step 6.4).
+  // Edited without "Other (specify)", which is always added back last when saving.
+  const loadExtDraft = (campus) => {
+    const p = getExtensionPolicy(campus)
+    return { warnAfterDays: p.warnAfterDays, quickDays: [...p.quickDays], reasons: p.reasons.filter(r => r.value !== EXTENSION_OTHER_REASON.value) }
+  }
+  const [extDraft,        setExtDraft]        = useState(() => loadExtDraft(settingsCampusName))
+  const [extError,        setExtError]        = useState('')
+  const patchExt = (patch) => { setExtDraft(p => ({ ...p, ...patch })); setCashierSaved(false); setExtError('') }
   const [discounts,       setDiscounts]       = useState(() => {
     try {
       // Load campus-scoped discounts — each campus manages their own
@@ -1508,8 +1517,9 @@ export default function Settings() {
     setCashierName(cfg.cashierName || '')
     setMinPayment(String(Number.isFinite(n) && n > 0 ? n : DEFAULT_MINIMUM_PAYMENT))
     setDuePolicy(getDueDatePolicy(settingsCampusName))
+    setExtDraft(loadExtDraft(settingsCampusName))
     setDiscounts(cfg.discounts || DEFAULT_DISCOUNTS)
-    setCashierSaved(false); setMinPaymentError(''); setDueError('')
+    setCashierSaved(false); setMinPaymentError(''); setDueError(''); setExtError('')
   }, [settingsCampusName])
 
   const saveSection = (section, value) => {
@@ -3082,6 +3092,98 @@ export default function Settings() {
                 })()}
               </div>
 
+              {/* Due date extensions (promissory note) — what Payments -> Extend Due Date offers */}
+              <div className="bg-[var(--color-bg-subtle)] rounded-xl p-5 space-y-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-1">Due Date Extensions</h3>
+                  <p className="text-xs text-[var(--color-text-muted)]">
+                    What accounting sees in Payments → Extend Due Date for {settingsCampusName || 'this campus'}.
+                    Extensions already saved keep the reason they were saved with.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="form-label">Warn after (days)</label>
+                  <input
+                    type="number" min="1" max={MAX_EXTENSION_DAYS_SETTING} step="1" inputMode="numeric"
+                    value={extDraft.warnAfterDays}
+                    onChange={e => patchExt({ warnAfterDays: e.target.value === '' ? '' : parseInt(e.target.value, 10) })}
+                    className="w-full sm:w-40 px-3 py-2.5 text-sm border border-[var(--color-border)] rounded-xl bg-[var(--color-bg-card)] text-[var(--color-text-primary)] focus:ring-2 focus:ring-primary outline-none transition"
+                  />
+                  <p className="text-[11px] text-[var(--color-text-muted)] mt-1">A longer extension still saves; accounting sees a reminder to check that the promissory note covers it.</p>
+                </div>
+
+                <div>
+                  <label className="form-label">Quick buttons (days)</label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {extDraft.quickDays.map((n, i) => (
+                      <div key={i} className="flex items-center gap-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-card)] pl-2 pr-1">
+                        <span className="text-xs text-[var(--color-text-muted)]">+</span>
+                        <input
+                          type="number" min="1" max={MAX_EXTENSION_DAYS_SETTING} step="1" inputMode="numeric"
+                          aria-label={`Quick button ${i + 1} (days)`}
+                          value={n}
+                          onChange={e => patchExt({ quickDays: extDraft.quickDays.map((d, j) => j === i ? (e.target.value === '' ? '' : parseInt(e.target.value, 10)) : d) })}
+                          className="w-14 py-2 text-sm text-center bg-transparent text-[var(--color-text-primary)] outline-none"
+                        />
+                        <span className="text-xs text-[var(--color-text-muted)]">days</span>
+                        {extDraft.quickDays.length > 1 && (
+                          <button type="button" aria-label={`Remove quick button ${i + 1}`}
+                            onClick={() => patchExt({ quickDays: extDraft.quickDays.filter((_, j) => j !== i) })}
+                            className="min-h-[40px] min-w-[40px] flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-error-text)] transition">
+                            <X className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                    {extDraft.quickDays.length < MAX_EXTENSION_QUICK_BUTTONS && (
+                      <button type="button"
+                        onClick={() => patchExt({ quickDays: [...extDraft.quickDays, ''] })}
+                        className="min-h-[40px] px-3 inline-flex items-center gap-1.5 text-xs font-medium rounded-xl border border-dashed border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-card)] transition">
+                        <Plus className="w-3.5 h-3.5" /> Add button
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[var(--color-text-muted)] mt-1">1 to {MAX_EXTENSION_QUICK_BUTTONS} buttons, counted from the current due date (or today if it has passed).</p>
+                </div>
+
+                <div>
+                  <label className="form-label">Reasons</label>
+                  <div className="space-y-2">
+                    {extDraft.reasons.map((r, i) => (
+                      <div key={r.value} className="flex items-center gap-2">
+                        <input
+                          type="text" maxLength={80}
+                          aria-label={`Reason ${i + 1}`}
+                          value={r.label}
+                          onChange={e => patchExt({ reasons: extDraft.reasons.map((x, j) => j === i ? { ...x, label: e.target.value } : x) })}
+                          className="flex-1 min-w-0 px-3 py-2.5 text-sm border border-[var(--color-border)] rounded-xl bg-[var(--color-bg-card)] text-[var(--color-text-primary)] focus:ring-2 focus:ring-primary outline-none transition"
+                        />
+                        <button type="button" aria-label={`Remove reason ${r.label || i + 1}`}
+                          onClick={() => patchExt({ reasons: extDraft.reasons.filter((_, j) => j !== i) })}
+                          className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-[var(--color-text-muted)] hover:text-[var(--color-error-text)] hover:bg-[var(--color-bg-card)] transition">
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 min-w-0 px-3 py-2.5 text-sm rounded-xl border border-dashed border-[var(--color-border)] text-[var(--color-text-secondary)]">
+                        {EXTENSION_OTHER_REASON.label}
+                        <span className="block text-[11px] text-[var(--color-text-muted)]">Always last; asks accounting to type a remark</span>
+                      </div>
+                      <div className="min-w-[40px]" />
+                    </div>
+                  </div>
+                  <button type="button"
+                    onClick={() => patchExt({ reasons: [...extDraft.reasons, { value: `custom_${Date.now()}`, label: '' }] })}
+                    className="mt-2 min-h-[40px] px-3 inline-flex items-center gap-1.5 text-xs font-medium rounded-xl border border-dashed border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-card)] transition">
+                    <Plus className="w-3.5 h-3.5" /> Add reason
+                  </button>
+                </div>
+
+                {extError && <p className="text-xs text-[var(--color-error-text)] font-semibold">{extError}</p>}
+              </div>
+
               {/* Receipt preview */}
               <div className="border border-dashed border-[var(--color-border)] rounded-xl p-5">
                 <p className="text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider mb-3 flex items-center gap-1.5">
@@ -3127,6 +3229,34 @@ export default function Settings() {
                         setDueError('Pick the fixed due date, or switch to "Exam date".')
                         return
                       }
+                      // Due date extensions: check what was typed before it is cleaned and saved
+                      const isDays = (v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= MAX_EXTENSION_DAYS_SETTING
+                      if (!isDays(extDraft.warnAfterDays)) {
+                        setExtError(`"Warn after" must be a whole number of days from 1 to ${MAX_EXTENSION_DAYS_SETTING}.`)
+                        return
+                      }
+                      if (extDraft.quickDays.length === 0 || !extDraft.quickDays.every(isDays)) {
+                        setExtError(`Each quick button must be a whole number of days from 1 to ${MAX_EXTENSION_DAYS_SETTING}.`)
+                        return
+                      }
+                      if (new Set(extDraft.quickDays.map(Number)).size !== extDraft.quickDays.length) {
+                        setExtError('Two quick buttons have the same number of days.')
+                        return
+                      }
+                      const reasonLabels = extDraft.reasons.map(r => String(r.label || '').trim().toLowerCase())
+                      if (reasonLabels.some(l => !l)) {
+                        setExtError('A reason is empty. Type a reason or remove it.')
+                        return
+                      }
+                      if (new Set([...reasonLabels, EXTENSION_OTHER_REASON.label.toLowerCase()]).size !== reasonLabels.length + 1) {
+                        setExtError('Two reasons have the same name.')
+                        return
+                      }
+                      const extensionPolicy = sanitizeExtensionPolicy({
+                        warnAfterDays: Number(extDraft.warnAfterDays),
+                        quickDays: extDraft.quickDays.map(Number),
+                        reasons: [...extDraft.reasons.map(r => ({ value: r.value, label: String(r.label).trim() })), EXTENSION_OTHER_REASON],
+                      })
                       // Save scoped to this campus — never affects other campuses
                       saveCampusCfg(settingsCampusName, {
                         cashierName,
@@ -3136,7 +3266,9 @@ export default function Settings() {
                           offsetDays: Math.max(0, parseInt(duePolicy.offsetDays, 10) || 0),
                           fixedDate:  duePolicy.fixedDate || '',
                         },
+                        extensionPolicy,
                       })
+                      setExtDraft({ warnAfterDays: extensionPolicy.warnAfterDays, quickDays: [...extensionPolicy.quickDays], reasons: extensionPolicy.reasons.filter(r => r.value !== EXTENSION_OTHER_REASON.value) })
                       setCashierSaved(true)
                       setTimeout(() => setCashierSaved(false), 2000)
                     } catch {}
