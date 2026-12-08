@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { buildPublicCatalog, publishPublicCatalog, getPublicCatalog, PUBLIC_CATALOG_KEY } from '../utils/publicCatalogBridge'
 
 const campuses = [
-  { key: 'Carcar', name: 'Carcar City Campus', address: 'Valladolid, Carcar', isActive: true, hasBasicEd: true, hasCollege: true,
+  { key: 'Carcar', name: 'Carcar City Campus', address: 'Valladolid, Carcar', contactNumber: '032-111', email: 'carcar@school.edu.ph', isActive: true, hasBasicEd: true, hasCollege: true,
     college: { programs: ['BS Nursing', 'BS Tourism'] } },
   { key: 'Bohol', name: 'Bohol Campus', isActive: true, hasBasicEd: true, hasCollege: false, college: { programs: ['BS X'] } },
   { key: 'Old', name: 'Closed Campus', isActive: false, hasBasicEd: true },
@@ -14,6 +14,7 @@ const groups = {
 const years = { 'Carcar|BS Nursing': ['1st Year', '2nd Year'], 'Carcar|BS Tourism': [] }
 const build = () => buildPublicCatalog({
   campuses, groupsFor: k => groups[k] || [], programYearsFor: (k, p) => years[`${k}|${p}`] || [],
+  schoolYearFor: k => (k === 'Bohol' ? '2025-2026' : '2026-2027'), schoolYear: '2026-2027',
 })
 
 describe('buildPublicCatalog', () => {
@@ -33,8 +34,19 @@ describe('buildPublicCatalog', () => {
     expect(c.campuses[0].programs).toEqual([{ name: 'BS Nursing', levels: ['BS Nursing - 1st Year', 'BS Nursing - 2nd Year'] }])
     expect(c.campuses[1].programs).toEqual([])
   })
+  it('public contact details and school year per campus; empty when not set', () => {
+    const c = build()
+    expect(c.schoolYear).toBe('2026-2027')
+    expect(c.campuses[0]).toMatchObject({ phone: '032-111', email: 'carcar@school.edu.ph', schoolYear: '2026-2027' })
+    expect(c.campuses[1]).toMatchObject({ phone: '', email: '', schoolYear: '2025-2026' })
+  })
   it('no personal data: only these fields', () => {
-    expect(Object.keys(build().campuses[0]).sort()).toEqual(['address', 'basicEd', 'key', 'name', 'programs'])
+    expect(Object.keys(build().campuses[0]).sort()).toEqual(['address', 'basicEd', 'email', 'key', 'name', 'phone', 'programs', 'schoolYear'])
+  })
+  it('school year is optional', () => {
+    const c = buildPublicCatalog({ campuses, groupsFor: () => [], programYearsFor: () => [] })
+    expect(c.schoolYear).toBe('')
+    expect(c.campuses[0].schoolYear).toBe('')
   })
 })
 

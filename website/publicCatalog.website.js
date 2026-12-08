@@ -1,8 +1,9 @@
 /**
  * publicCatalog.website.js
  * ─────────────────────────────────────────────────────────────────
- * Reads the school's public catalog: active campuses (name, address), each campus's Basic Ed
- * grade levels, and its college programs with year levels. The admin portal publishes it
+ * Reads the school's public catalog: the current school year, and the active campuses (name,
+ * address, phone, email, school year), each campus's Basic Ed grade levels, and its college
+ * programs with year levels. The admin portal publishes it
  * (src/utils/publicCatalogBridge.js) whenever Settings change.
  *
  * Include it BEFORE the scripts that use it:
@@ -27,7 +28,7 @@
       var campuses = c.campuses.filter(function (x) {
         return x && x.name && ((x.basicEd && x.basicEd.length) || (x.programs && x.programs.length));
       });
-      return campuses.length ? { version: c.version, campuses: campuses } : null;
+      return campuses.length ? { version: c.version, schoolYear: c.schoolYear || '', campuses: campuses } : null;
     } catch (e) {
       return null;
     }

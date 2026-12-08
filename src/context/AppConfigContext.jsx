@@ -317,8 +317,10 @@ export function AppConfigProvider({ children }) {
   useEffect(() => {
     publishPublicCatalog(buildPublicCatalog({
       campuses: config.campuses, groupsFor: getCampusGroups, programYearsFor: getProgramYears,
+      schoolYearFor: (key) => getCampusCurrentSchoolYear(key, config.schoolYears, config.campusSchoolYears),
+      schoolYear: getCurrentSchoolYear(config.schoolYears),
     }))
-  }, [config.campuses, getCampusGroups, getProgramYears])
+  }, [config.campuses, config.schoolYears, config.campusSchoolYears, getCampusGroups, getProgramYears])
 
   // ── Per-campus helpers (all read from live config) ──────────────
   const getCollegeGrades = useCallback((campusKey) =>

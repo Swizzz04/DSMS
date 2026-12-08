@@ -21,7 +21,7 @@ const DEFAULTS = {
     logoSrc:  '',     // the school's uploaded logo (Settings → School Info); none → name only
     navLogoSrc: '',
     enrollmentUrl: 'enrollment.html',
-    schoolYear: '2025–2026',
+    schoolYear: '',   // the current school year from Settings (public catalog); none → not shown
   },
 
   stats: [
@@ -129,11 +129,8 @@ const DEFAULTS = {
   ],
 
   contact: {
-    campuses: [
-      { name: 'Talisay City Campus (Main)', address: 'Lawaan 1, Talisay City, Cebu',  phone: '(032) XXX-XXXX', email: '' },
-      { name: 'Carcar City Campus',         address: 'Valladolid, Carcar City, Cebu', phone: '(032) XXX-XXXX', email: '' },
-      { name: 'Bohol Campus',               address: 'Tagbilaran, Bohol',             phone: '(032) XXX-XXXX', email: '' },
-    ],
+    // Campus contact cards come from the school's settings (public catalog, see buildSiteData).
+    campuses: [],
     officeHours: [
       'Monday - Friday: 8:00 AM - 5:00 PM',
       'Saturday: 8:00 AM - 12:00 PM',
@@ -224,6 +221,15 @@ function buildSiteData(defaults) {
         ...(c.programs.length ? [`College: ${c.programs.map(p => p.name).join(', ')}`] : []),
       ],
     }));
+    // Contact cards: each campus's own phone and email, else the school's
+    data.contact.campuses = catalog.campuses.map(c => ({
+      name:    c.name,
+      address: c.address || '',
+      phone:   c.phone || data.school.phone || '',
+      email:   c.email || data.school.email || '',
+    }));
+    // The current school year from Settings → School Year (what enrollment is actually for)
+    if (catalog.schoolYear) data.school.schoolYear = catalog.schoolYear;
   }
   const campusStat = data.stats.find(s => s.label === 'Campuses');
   if (campusStat) {
