@@ -219,6 +219,17 @@ document.addEventListener('DOMContentLoaded', function() {
         campusSelect.appendChild(opt);
     });
 
+    // School year: the current one from Settings → School Year; it follows the chosen campus
+    const schoolYearInput = document.getElementById('schoolYear');
+    const subtitle = document.getElementById('enrollmentSubtitle');
+    window.ALMIRENE_setSchoolYear = function (campusName) {
+        const campus = CATALOG && CATALOG.campuses.find(function (c) { return c.name === campusName; });
+        const sy = (campus && campus.schoolYear) || (CATALOG && CATALOG.schoolYear) || '';
+        if (schoolYearInput) schoolYearInput.value = sy;
+        if (subtitle) { subtitle.textContent = sy ? 'Academic Year ' + sy : ''; subtitle.hidden = !sy; }
+    };
+    window.ALMIRENE_setSchoolYear('');
+
     // Nothing published yet: show the notice instead of the form
     if (!Object.keys(campusPrograms).length) {
         const notice = document.getElementById('enrollmentUnavailable');
@@ -443,6 +454,7 @@ function updateGradeLevels() {
 // ✅ ONE event listener for campus change
 campusSelect.addEventListener('change', function() {
     updateGradeLevels();
+    if (window.ALMIRENE_setSchoolYear) window.ALMIRENE_setSchoolYear(this.value);
     
     // Force grade level label to float when campus is selected
     if (this.value) {

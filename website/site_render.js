@@ -40,7 +40,7 @@
     ${D.school.logoSrc ? `<img src="${esc(D.school.logoSrc)}" alt="${esc(D.school.nameShort)} Logo" class="hero-logo">` : ''}
     <div class="hero-badge">
       <span class="badge-dot"></span>
-      Enrollment Now Open — A.Y. ${esc(D.school.schoolYear)}
+      Enrollment Now Open${D.school.schoolYear ? ` — A.Y. ${esc(D.school.schoolYear)}` : ''}
     </div>
     <h1>${esc(D.school.name)}</h1>
     <p class="tagline">"${esc(D.school.tagline)}"</p>
@@ -134,9 +134,9 @@
   document.getElementById('contactCards').innerHTML = D.contact.campuses.map(c => `
     <div class="contact-card">
       <h4>${esc(c.name)}</h4>
-      <p class="contact-detail">📍 ${esc(c.address)}</p>
-      <p class="contact-detail">📞 ${esc(c.phone)}</p>
-      <p class="contact-detail">📧 ${esc(c.email)}</p>
+      ${c.address ? `<p class="contact-detail">📍 ${esc(c.address)}</p>` : ''}
+      ${c.phone ? `<p class="contact-detail">📞 ${esc(c.phone)}</p>` : ''}
+      ${c.email ? `<p class="contact-detail">📧 ${esc(c.email)}</p>` : ''}
     </div>`).join('') + `
     <div class="office-hours">
       <h4>⏰ Office Hours</h4>
