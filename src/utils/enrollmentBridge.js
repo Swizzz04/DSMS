@@ -294,6 +294,38 @@ export function getPendingCount() {
   return getWebsiteSubmissions().filter(s => s.status === 'pending').length
 }
 
+/** Fired after a submission's enrollment details change (section, etc.) */
+export const ENROLLMENT_UPDATED_EVENT = 'almirene_enrollment_updated'
+
+/**
+ * Set the section of one or many students in one read and one write (Students: Section dropdown,
+ * Assign sections window and its Undo).
+ * @param {{ id: string, section: string, override?: boolean }[]} changes
+ *   id = the submission's id (or reference number); override = an Admin / Technical Admin
+ *   confirmed "Assign anyway?" for a full section (saved as enrollment.overCapacityOverride).
+ * @returns {{ id, section, override }[]} the previous values, in the same shape, so Undo is
+ *   just another call.
+ * Throws if the saved records can't be read or written, so a broken store is never overwritten.
+ */
+export function updateSubmissionSections(changes) {
+  const byId = new Map((changes || []).map(c => [c.id, c]))
+  const prev = []
+  const subs = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]')
+  const next = subs.map(x => {
+    const key = x.id || x.referenceNumber
+    const c = byId.get(key)
+    if (!c) return x
+    prev.push({ id: key, section: x.enrollment?.section || '', override: !!x.enrollment?.overCapacityOverride })
+    const enrollment = { ...(x.enrollment || {}), section: c.section }
+    if (c.override && c.section) enrollment.overCapacityOverride = true
+    else delete enrollment.overCapacityOverride
+    return { ...x, enrollment }
+  })
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+  window.dispatchEvent(new Event(ENROLLMENT_UPDATED_EVENT))
+  return prev
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // SECTION 2: WORKFLOW ENGINE INTEGRATION
 // New functions for the full enrollment lifecycle with workflow engine.

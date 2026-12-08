@@ -22,6 +22,11 @@ import ColorPicker from '../components/ColorPicker'
 import AccordionBody from '../components/AccordionBody'
 import SchoolLogo from '../components/SchoolLogo'
 import { applyTheme } from '../utils/themeInitializer'
+import { loadCampusCfg, saveCampusCfg } from '../utils/campusConfigBridge'
+// Imported under another name: this page has its own saveWebsiteContent (the Save button handler)
+import { getWebsiteContent, saveWebsiteContent as storeWebsiteContent } from '../utils/websiteContentBridge'
+import { getFormTemplates, saveFormTemplates, getCustomFormTypes, saveCustomFormTypes } from '../utils/teacherFormsBridge'
+import { getWebsiteSubmissions } from '../utils/enrollmentBridge'
 import { resolveSettingsCampus, picksCampusInHeader, canEditFees, canResetFees } from '../utils/settingsCampus'
 import { frameworksInUse, changedLockedFrameworks } from '../utils/schoolYearLock'
 import WorkflowConfigTab from '../components/settings/WorkflowConfigTab'
@@ -41,32 +46,7 @@ function readSavedFrameworkId(key, frameworks) {
 
 
 
-// ─────────────────────────────────────────────────────────────────────
-// CAMPUS-SCOPED STORAGE HELPERS
-// Each campus has its own localStorage key so settings never bleed
-// between campuses. Format: almirene_campus_cfg_{campusKey}
-// ─────────────────────────────────────────────────────────────────────
-function getCampusKey(campusName) {
-  // Extract a clean key from campus name, e.g. 'Carcar City Campus' → 'Carcar'
-  if (!campusName || campusName === 'all') return 'all'
-  return campusName.replace(/ (City |)Campus$/i, '').replace(/[^a-zA-Z]/g, '')
-}
-
-function loadCampusCfg(campusName) {
-  try {
-    const key = `almirene_campus_cfg_${getCampusKey(campusName)}`
-    return JSON.parse(localStorage.getItem(key) || '{}')
-  } catch { return {} }
-}
-
-function saveCampusCfg(campusName, updates) {
-  try {
-    const key = `almirene_campus_cfg_${getCampusKey(campusName)}`
-    const existing = loadCampusCfg(campusName)
-    localStorage.setItem(key, JSON.stringify({ ...existing, ...updates }))
-    return true
-  } catch { return false }
-}
+// Campus-scoped settings (almirene_campus_cfg_{campusKey}) live in utils/campusConfigBridge.js
 
 // ─────────────────────────────────────────────────────────────────────
 // DISCOUNTS TAB
@@ -1147,7 +1127,7 @@ export default function Settings() {
   // Website content — CMS for school website (stored in localStorage almirene_website_content)
   const [websiteContent, setWebsiteContent] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem('almirene_website_content') || '{}')
+      const saved = getWebsiteContent()
       return {
         schoolName:  saved.schoolName  || DEFAULT_WEBSITE_CONTENT.schoolName,
         referenceNumberPrefix: saved.referenceNumberPrefix || DEFAULT_WEBSITE_CONTENT.referenceNumberPrefix,
@@ -1196,7 +1176,7 @@ export default function Settings() {
           secondaryColor: websiteContent.secondaryColor || DEFAULT_WEBSITE_CONTENT.secondaryColor }
       : websiteContent
     if (toSave !== websiteContent) setWebsiteContent(toSave)
-    localStorage.setItem('almirene_website_content', JSON.stringify(toSave))
+    storeWebsiteContent(toSave)
     // Apply brand colors immediately — no refresh needed
     applyTheme({ primaryColor: toSave.primaryColor, secondaryColor: toSave.secondaryColor })
     addToast('Website content saved! Changes applied to the system.', 'success')
@@ -1204,7 +1184,7 @@ export default function Settings() {
 
   // ── Form Templates state ────────────────────────────────────
   const [formTemplates, setFormTemplates] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('almirene_form_templates') || '[]') } catch { return [] }
+    return getFormTemplates()
   })
 
   // Default form types + any custom ones the admin added
@@ -1217,7 +1197,7 @@ export default function Settings() {
   ]
 
   const [customFormTypes, setCustomFormTypes] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('almirene_custom_form_types') || '[]') } catch { return [] }
+    return getCustomFormTypes()
   })
   const [showAddForm, setShowAddForm] = useState(false)
   const [newFormName, setNewFormName] = useState('')
@@ -1242,7 +1222,7 @@ export default function Settings() {
     if (TEMPLATE_TYPES.find(t => t.id === id)) { addToast('A form with this name already exists', 'error'); return }
     const updated = [...customFormTypes, { id, label: name, description: newFormDesc.trim() || 'Custom form template', isDefault: false, ...(tplCampus ? { campusKey: tplCampus, campus: settingsCampusName } : {}) }]
     setCustomFormTypes(updated)
-    localStorage.setItem('almirene_custom_form_types', JSON.stringify(updated))
+    saveCustomFormTypes(updated)
     setNewFormName('')
     setNewFormDesc('')
     setShowAddForm(false)
@@ -1253,11 +1233,11 @@ export default function Settings() {
     // Only this campus's own form type can be removed here (a shared one belongs to every campus)
     const updated = customFormTypes.filter(t => !(t.id === formId && ownsRow(t)))
     setCustomFormTypes(updated)
-    localStorage.setItem('almirene_custom_form_types', JSON.stringify(updated))
+    saveCustomFormTypes(updated)
     // Also remove this campus's uploaded template for this type
     const updatedTemplates = formTemplates.filter(t => !(t.type === formId && ownsRow(t)))
     setFormTemplates(updatedTemplates)
-    localStorage.setItem('almirene_form_templates', JSON.stringify(updatedTemplates))
+    saveFormTemplates(updatedTemplates)
     addToast('Form type removed', 'success')
   }
 
@@ -1279,7 +1259,7 @@ export default function Settings() {
         uploadedBy: user?.name || 'Admin',
       })
       setFormTemplates(updated)
-      localStorage.setItem('almirene_form_templates', JSON.stringify(updated))
+      saveFormTemplates(updated)
       addToast(`Template uploaded: ${file.name}`, 'success')
     }
     reader.readAsDataURL(file)
@@ -1288,7 +1268,7 @@ export default function Settings() {
   const removeTemplate = (templateType) => {
     const updated = formTemplates.filter(t => !(t.type === templateType && ownsRow(t)))
     setFormTemplates(updated)
-    localStorage.setItem('almirene_form_templates', JSON.stringify(updated))
+    saveFormTemplates(updated)
     addToast('Template removed', 'success')
   }
 
@@ -3785,7 +3765,7 @@ function UsersTab({ users, setUsers, campuses, onSave, saved, currentUser, campu
   // Students & parents — from submissions
   const studentPortalUsers = (() => {
     try {
-      const subs = JSON.parse(localStorage.getItem('almirene_submissions') || '[]')
+      const subs = getWebsiteSubmissions()
       return subs.filter(s => ['officially_enrolled','temporarily_enrolled','approved'].includes(s.status))
         .map(s => ({
           id:          s.id,

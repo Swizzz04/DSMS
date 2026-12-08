@@ -23,7 +23,7 @@ import { SortTh, Pager, useTablePaging } from '../components/DataTable'
 import { useCampusFilter } from '../context/CampusFilterContext'
 import { getSubjectLoadData, getLegacyMaxPerSection } from '../utils/subjectLoadBridge'
 import { toSectionRecords, countBySection, sectionStatuses, effectiveCapacity, assignDecision } from '../utils/sectionCapacity'
-import { ensureStudentIds } from '../utils/enrollmentBridge'
+import { ensureStudentIds, getWebsiteSubmissions, updateSubmissionSections } from '../utils/enrollmentBridge'
 import { useChartTheme } from '../hooks/useChartTheme'
 
 // Lazy-loaded chart wrapper — only loads chart.js when stats section renders
@@ -115,8 +115,7 @@ function StatusDot({ status }) {
 // original record shape ({ student, enrollment, referenceNumber, submittedDate })
 // — NOT the approved-only normalised students used by the rest of this page.
 function loadRawSubmissions() {
-  try { return JSON.parse(localStorage.getItem('almirene_submissions') || '[]') }
-  catch { return [] }
+  return getWebsiteSubmissions()
 }
 
 // ── Per-campus Basic Ed block (mirrors registrar_basic dashboard) ────
@@ -551,7 +550,7 @@ function CampusCollegeBlock({ campus, allStudents, allEnrollments, currentSchool
 function normaliseSubmissions() {
   try {
     ensureStudentIds()   // students approved before IDs existed get theirs here
-    const subs = JSON.parse(localStorage.getItem('almirene_submissions') || '[]')
+    const subs = getWebsiteSubmissions()
     return subs
       .filter(s => s.status === 'approved')
       .map(s => {
@@ -715,16 +714,7 @@ export default function Students() {
   // `override` = an Admin / Technical Admin confirmed "Assign anyway?" for a full section.
   const assignSection = (stu, name, override = false) => {
     try {
-      const subs = JSON.parse(localStorage.getItem('almirene_submissions') || '[]')
-      const next = subs.map(x => {
-        if ((x.id || x.referenceNumber) !== stu.id) return x
-        const enrollment = { ...(x.enrollment || {}), section: name }
-        if (override && name) enrollment.overCapacityOverride = true
-        else delete enrollment.overCapacityOverride
-        return { ...x, enrollment }
-      })
-      localStorage.setItem('almirene_submissions', JSON.stringify(next))
-      window.dispatchEvent(new Event('almirene_enrollment_updated'))
+      updateSubmissionSections([{ id: stu.id, section: name, override }])
       setSelectedStudent(prev => prev && prev.id === stu.id ? { ...prev, academic: { ...prev.academic, section: name } } : prev)
       addToast(name ? `Section set to ${name}` : 'Section cleared', 'success')
     } catch { addToast('Could not save the section', 'error') }
@@ -733,24 +723,12 @@ export default function Students() {
   // Many students at once (auto-assign, bulk move, undo): one read, one write, one refresh.
   // changes = [{ id, section, override }]. Returns the previous values in the same shape, so Undo is just another batch.
   const applySectionBatch = (changes) => {
-    const prev = []
     try {
-      const byId = new Map(changes.map(c => [c.id, c]))
-      const subs = JSON.parse(localStorage.getItem('almirene_submissions') || '[]')
-      const next = subs.map(x => {
-        const key = x.id || x.referenceNumber
-        const c = byId.get(key)
-        if (!c) return x
-        prev.push({ id: key, section: x.enrollment?.section || '', override: !!x.enrollment?.overCapacityOverride })
-        const enrollment = { ...(x.enrollment || {}), section: c.section }
-        if (c.override && c.section) enrollment.overCapacityOverride = true
-        else delete enrollment.overCapacityOverride
-        return { ...x, enrollment }
-      })
-      localStorage.setItem('almirene_submissions', JSON.stringify(next))
-      window.dispatchEvent(new Event('almirene_enrollment_updated'))
-    } catch { addToast('Could not save the sections', 'error') }
-    return prev
+      return updateSubmissionSections(changes)
+    } catch {
+      addToast('Could not save the sections', 'error')
+      return []
+    }
   }
 
   // Every section change goes through here so a full section is checked in one place.
