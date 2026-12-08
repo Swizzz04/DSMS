@@ -1893,7 +1893,9 @@ export default function Payments() {
       reason,
       remarks,
       letterReceived,
-      days:    daysPast(storedDue || todayYMD(), newDate),
+      // Days granted, counted the same way the Extend window shows them: from the old due date,
+      // or from today when that date has already passed (overdue days are not part of the extension)
+      days:    daysPast(storedDue && storedDue > todayYMD() ? storedDue : todayYMD(), newDate),
       balance: selectedPayment.balance,
       by:      user?.name || 'Accounting',
       role:    user?.role || '',
