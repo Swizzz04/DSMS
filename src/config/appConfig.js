@@ -2066,6 +2066,73 @@ export const EXTENSION_REASONS = [
 /** Quick-extend buttons in the Extend Due Date modal (days) */
 export const EXTENSION_QUICK_DAYS = [7, 14, 30]
 
+// ── Extension settings per campus (Step 6.4) ─────────────────────────
+// Settings -> Receipt & Payment -> Due Date Extensions saves `extensionPolicy` in the campus config
+// (almirene_campus_cfg_<campus>). The constants above are the defaults until a campus saves its own.
+// Past extensions keep the reason text they were saved with, so editing this list never changes them.
+
+/** Most quick-extend buttons a campus can have (keeps the modal tidy on phones) */
+export const MAX_EXTENSION_QUICK_BUTTONS = 4
+/** Longest quick button or warning limit accepted (days) */
+export const MAX_EXTENSION_DAYS_SETTING = 365
+/** The reason that asks for a typed remark; always present, always last, never removed */
+export const EXTENSION_OTHER_REASON = { value: 'other', label: 'Other (specify)' }
+
+const wholeDays = (v) => {
+  const n = typeof v === 'number' ? v : parseInt(v, 10)
+  return Number.isInteger(n) && n > 0 && n <= MAX_EXTENSION_DAYS_SETTING ? n : null
+}
+
+/**
+ * Clean a saved extension policy so the modal can always trust it.
+ * @returns {{ warnAfterDays: number, quickDays: number[], reasons: { value, label }[] }}
+ *   warnAfterDays: whole days 1–365, else 60
+ *   quickDays:     1–4 unique whole days 1–365, smallest first, else [7, 14, 30]
+ *   reasons:       unique, non-empty labels; "Other (specify)" always last. A missing list means the
+ *                  defaults; a saved list with only "Other" stays that way.
+ */
+export function sanitizeExtensionPolicy(raw) {
+  const p = raw && typeof raw === 'object' ? raw : {}
+
+  const warnAfterDays = wholeDays(p.warnAfterDays) ?? DEFAULT_MAX_EXTENSION_DAYS
+
+  let quickDays = Array.isArray(p.quickDays) ? p.quickDays.map(wholeDays).filter(n => n != null) : []
+  quickDays = [...new Set(quickDays)].sort((a, b) => a - b).slice(0, MAX_EXTENSION_QUICK_BUTTONS)
+  if (quickDays.length === 0) quickDays = [...EXTENSION_QUICK_DAYS]
+
+  const source = Array.isArray(p.reasons) ? p.reasons : EXTENSION_REASONS
+  const seenValues = new Set([EXTENSION_OTHER_REASON.value])
+  const seenLabels = new Set([EXTENSION_OTHER_REASON.label.toLowerCase()])
+  const reasons = []
+  source.forEach((r, i) => {
+    if (!r || r.value === EXTENSION_OTHER_REASON.value) return
+    const label = String(r.label || '').trim().slice(0, 80)
+    if (!label || seenLabels.has(label.toLowerCase())) return
+    let value = String(r.value || '').trim() || `reason_${i + 1}`
+    while (seenValues.has(value)) value = `${value}_${i + 1}`
+    seenValues.add(value)
+    seenLabels.add(label.toLowerCase())
+    reasons.push({ value, label })
+  })
+  reasons.push({ ...EXTENSION_OTHER_REASON })
+
+  return { warnAfterDays, quickDays, reasons }
+}
+
+/** Extension settings for a campus (name or key); falls back to the school-wide ('all') setting, then defaults */
+export function getExtensionPolicy(campusNameOrKey) {
+  const key = !campusNameOrKey || campusNameOrKey === 'all'
+    ? 'all'
+    : String(campusNameOrKey).replace(/ (City |)Campus$/i, '').replace(/[^a-zA-Z]/g, '')
+  try {
+    for (const k of key === 'all' ? ['all'] : [key, 'all']) {
+      const cfg = JSON.parse(localStorage.getItem(`almirene_campus_cfg_${k}`) || '{}')
+      if (cfg.extensionPolicy) return sanitizeExtensionPolicy(cfg.extensionPolicy)
+    }
+  } catch { /* fall through */ }
+  return sanitizeExtensionPolicy(null)
+}
+
 /**
  * Work out a due date from an explicit policy (so Settings can preview unsaved edits).
  * @returns {{ date: string, source: 'exam'|'fallback'|'fixed'|'none', exam: object|null }}

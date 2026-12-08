@@ -19,7 +19,7 @@ import DatePicker from '../components/DatePicker'
 import { printReceiptHtml } from '../utils/printReceipt'
 import { resolveBrandColors } from '../utils/themeInitializer'
 import { printPaletteCss } from '../utils/printPalette'
-import { getSubmissionDueDate, getPaymentStatus, DEFAULT_MAX_EXTENSION_DAYS, EXTENSION_REASONS, EXTENSION_QUICK_DAYS, shiftDays, daysPast, toYMD, todayYMD, getCampusScope } from '../config/appConfig'
+import { getSubmissionDueDate, getPaymentStatus, getExtensionPolicy, shiftDays, daysPast, toYMD, todayYMD, getCampusScope } from '../config/appConfig'
 import { isOrNumberUsed } from '../utils/orNumbers'
 import {
   DeptPaymentCard,
@@ -1362,6 +1362,9 @@ function ExtendDueDateModal({ payment, onClose, onSave }) {
   const [letterOk, setLetterOk] = useState(false)
   const [errors,   setErrors]   = useState({})
   const submittedRef = useRef(false)
+  // Reasons, quick buttons and the warning limit come from this student's campus
+  // (Settings -> Receipt & Payment -> Due Date Extensions); defaults until the campus saves its own.
+  const policy = getExtensionPolicy(payment.campus)
 
   const current = payment.dueDate || ''
   // The extension starts from the later of the current due date and today. The quick
@@ -1387,7 +1390,7 @@ function ExtendDueDateModal({ payment, onClose, onSave }) {
     if (submittedRef.current) return
     if (!validate()) return
     submittedRef.current = true
-    const label = EXTENSION_REASONS.find(r => r.value === reasonCode)?.label || reasonCode
+    const label = policy.reasons.find(r => r.value === reasonCode)?.label || reasonCode
     onSave({ newDate, reasonCode, reason: label, remarks: remarks.trim(), letterReceived: true })
   }
 
@@ -1426,7 +1429,7 @@ function ExtendDueDateModal({ payment, onClose, onSave }) {
             <DatePicker label="New Due Date" value={newDate} onChange={v => { setNewDate(v); setErrors(p => ({ ...p, date: '' })) }} />
             <div className="flex flex-wrap items-center gap-2 mt-2">
               <span className="text-[11px] text-[var(--color-text-muted)]">Quick:</span>
-              {EXTENSION_QUICK_DAYS.map(n => (
+              {policy.quickDays.map(n => (
                 <button key={n} type="button"
                   onClick={() => { setNewDate(shiftDays(minDate, n)); setErrors(p => ({ ...p, date: '' })) }}
                   className="min-h-[40px] px-3.5 text-xs font-semibold rounded-lg border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] transition">
@@ -1436,8 +1439,8 @@ function ExtendDueDateModal({ payment, onClose, onSave }) {
             </div>
             {errors.date && <p className="text-xs text-[var(--color-error-text)] mt-1">{errors.date}</p>}
             {!errors.date && extDays > 0 && (
-              <p className={`text-xs mt-1 ${extDays > DEFAULT_MAX_EXTENSION_DAYS ? 'text-[var(--color-warning-text)] font-semibold' : 'text-[var(--color-text-muted)]'}`}>
-                +{extDays} day{extDays !== 1 ? 's' : ''} from {minDate === todayYMD() ? 'today' : fmtShortDate(minDate)}{extDays > DEFAULT_MAX_EXTENSION_DAYS ? ` — longer than the usual ${DEFAULT_MAX_EXTENSION_DAYS} days; make sure the promissory note covers it` : ''}
+              <p className={`text-xs mt-1 ${extDays > policy.warnAfterDays ? 'text-[var(--color-warning-text)] font-semibold' : 'text-[var(--color-text-muted)]'}`}>
+                +{extDays} day{extDays !== 1 ? 's' : ''} from {minDate === todayYMD() ? 'today' : fmtShortDate(minDate)}{extDays > policy.warnAfterDays ? ` — longer than the usual ${policy.warnAfterDays} days; make sure the promissory note covers it` : ''}
               </p>
             )}
           </div>
@@ -1449,7 +1452,7 @@ function ExtendDueDateModal({ payment, onClose, onSave }) {
               onChange={v => { setReasonCode(v === 'all' ? '' : v); setErrors(p => ({ ...p, reason: '' })) }}
               placeholder="Select a reason"
               allLabel={null}
-              options={EXTENSION_REASONS}
+              options={policy.reasons}
             />
             {errors.reason && <p className="text-xs text-[var(--color-error-text)] mt-1">{errors.reason}</p>}
           </div>
