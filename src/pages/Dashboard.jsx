@@ -19,6 +19,7 @@
  */
 
 import { useState, useEffect, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   Download, Users, FileText, GraduationCap,
   MapPin, BookOpen, Clock, CheckCircle, DollarSign,
@@ -63,6 +64,8 @@ function loadSubmissions() {
 // ─────────────────────────────────────────────────────────────────
 export default function Dashboard() {
   const { user } = useAuth()
+  // In-app navigation (no full reload), so the header campus pick and other state are kept
+  const navigate = useNavigate()
   const { activeCampuses, currentSchoolYear, isBasicGrade, isCollegeGrade, getSchoolYearLabel, getSchoolYearsForCampusName } = useAppConfig()
   const { campusFilter = 'all' } = useCampusFilter()
   const [loading, setLoading] = useState(true)
@@ -351,7 +354,7 @@ export default function Dashboard() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 stagger">
           {/* Quick action cards */}
-          <button onClick={() => window.location.href = '/settings'} className="stat-card border-[var(--color-primary-readable)] text-left animate-fade-in hover:shadow-md transition">
+          <button onClick={() => navigate('/settings', { state: { tab: 'users' } })} className="stat-card border-[var(--color-primary-readable)] text-left animate-fade-in hover:shadow-md transition">
             <div className="flex items-center gap-3 mb-2">
               <div className="w-10 h-10 bg-primary/10 rounded-lg flex items-center justify-center"><Users className="w-5 h-5 text-[var(--color-primary-readable)]" /></div>
               <div>
@@ -362,7 +365,7 @@ export default function Dashboard() {
           </button>
 
           {isSuperAdmin && (
-            <button onClick={() => window.location.href = '/settings'} className="stat-card border-[var(--color-secondary-readable)] text-left animate-fade-in hover:shadow-md transition">
+            <button onClick={() => navigate('/settings', { state: { tab: 'schoolInfo' } })} className="stat-card border-[var(--color-secondary-readable)] text-left animate-fade-in hover:shadow-md transition">
               <div className="flex items-center gap-3 mb-2">
                 <div className="w-10 h-10 bg-secondary/10 rounded-lg flex items-center justify-center"><Settings className="w-5 h-5 text-[var(--color-secondary-readable)]" /></div>
                 <div>
@@ -418,7 +421,7 @@ export default function Dashboard() {
 
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 stagger">
-          <button onClick={() => window.location.href = '/students'} className="stat-card text-left animate-fade-in hover:shadow-md transition">
+          <button onClick={() => navigate('/students')} className="stat-card text-left animate-fade-in hover:shadow-md transition">
             <div className="flex items-center gap-3 mb-2">
               <div className="w-10 h-10 bg-primary/10 rounded-lg flex items-center justify-center"><Users className="w-5 h-5 text-[var(--color-primary-readable)]" /></div>
               <div>
@@ -428,7 +431,7 @@ export default function Dashboard() {
             </div>
           </button>
 
-          <button onClick={() => window.location.href = '/subject-load'} className="stat-card text-left animate-fade-in hover:shadow-md transition">
+          <button onClick={() => navigate('/subject-load')} className="stat-card text-left animate-fade-in hover:shadow-md transition">
             <div className="flex items-center gap-3 mb-2">
               <div className="w-10 h-10 bg-secondary/10 rounded-lg flex items-center justify-center"><BookOpen className="w-5 h-5 text-[var(--color-secondary-readable)]" /></div>
               <div>
@@ -438,7 +441,7 @@ export default function Dashboard() {
             </div>
           </button>
 
-          <button onClick={() => window.location.href = '/e-class-record'} className="stat-card text-left animate-fade-in hover:shadow-md transition">
+          <button onClick={() => navigate('/e-class-record')} className="stat-card text-left animate-fade-in hover:shadow-md transition">
             <div className="flex items-center gap-3 mb-2">
               <div className="w-10 h-10 bg-[var(--color-warning-light)] rounded-lg flex items-center justify-center"><ClipboardList className="w-5 h-5 text-[var(--color-warning-text)]" /></div>
               <div>
@@ -448,7 +451,7 @@ export default function Dashboard() {
             </div>
           </button>
 
-          <button onClick={() => window.location.href = '/teacher-forms'} className="stat-card text-left animate-fade-in hover:shadow-md transition">
+          <button onClick={() => navigate('/teacher-forms')} className="stat-card text-left animate-fade-in hover:shadow-md transition">
             <div className="flex items-center gap-3 mb-2">
               <div className="w-10 h-10 bg-[var(--color-cat-violet-bg)] rounded-lg flex items-center justify-center"><FileText className="w-5 h-5 text-[var(--color-cat-violet-text)]" /></div>
               <div>

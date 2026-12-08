@@ -22,6 +22,7 @@ import ColorPicker from '../components/ColorPicker'
 import AccordionBody from '../components/AccordionBody'
 import SchoolLogo from '../components/SchoolLogo'
 import { applyTheme } from '../utils/themeInitializer'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { loadCampusCfg, saveCampusCfg } from '../utils/campusConfigBridge'
 // Imported under another name: this page has its own saveWebsiteContent (the Save button handler)
 import { getWebsiteContent, saveWebsiteContent as storeWebsiteContent } from '../utils/websiteContentBridge'
@@ -1073,6 +1074,10 @@ function FeeStructureTab({ fees, setFees, campuses, campusName, canEdit, canRese
 
 export default function Settings() {
   const { user } = useAuth()
+  // A dashboard card can ask for a tab: navigate('/settings', { state: { tab: 'users' } })
+  const location = useLocation()
+  const navigate = useNavigate()
+  const requestedTab = location.state?.tab
   const { theme, toggleTheme } = useTheme()
   const {
     schoolYears, getCampusSchoolYears, schoolWideSchoolYears, campusSchoolYears, currentYearsByCampus, updateCampusSchoolYears, resetCampusSchoolYears,
@@ -1354,6 +1359,8 @@ export default function Settings() {
     const saved = sessionStorage.getItem('almirene_settings_tab')
     const perms = getUserPermissions(user)
     const availTabs = perms.tabs || []
+    // A tab asked for by a dashboard card wins, if this user has it
+    if (requestedTab && availTabs.includes(requestedTab)) return requestedTab
     // Use saved tab if it's still available for this user
     if (saved && availTabs.includes(saved)) return saved
     // Otherwise pick first available
@@ -1367,6 +1374,11 @@ export default function Settings() {
   useEffect(() => {
     sessionStorage.setItem('almirene_settings_tab', activeTab)
   }, [activeTab])
+
+  // The card's request is used once: clear it so a refresh (F5) keeps the tab you moved to
+  useEffect(() => {
+    if (requestedTab) navigate(location.pathname, { replace: true, state: null })
+  }, [requestedTab, navigate, location.pathname])
 
   // Local editable copies — committed to context on Save
   const [confirmDialog, setConfirmDialog] = useState(null)
