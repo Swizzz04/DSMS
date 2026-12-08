@@ -8,7 +8,7 @@ nav {
     top: 0;
     left: 0;
     width: 100%;
-    background-color: var(--red); /* Your school color */
+    background-color: var(--site-header-bg);
     z-index: 9999;
     padding: 1rem 2rem;
 }
@@ -24,7 +24,7 @@ nav {
 }
 
 .nav-links-simple li a {
-    color: var(--white);
+    color: var(--site-header-text);
     text-decoration: none;
     font-size: 1rem;
     padding: 0.5rem 1rem;
@@ -32,14 +32,14 @@ nav {
 }
 
 .nav-links-simple li a:hover {
-    background-color: rgba(255, 255, 255, 0.2);
+    background-color: color-mix(in srgb, var(--site-header-text) 18%, transparent);
     border-radius: 5px;
 }
 
 /* Enrollment Section */
 .enrollment-section {
     padding: 3rem 0 5rem 0;
-    background: linear-gradient(135deg, var(--cream) 0%, var(--cream-dark) 100%);
+    background: var(--site-alt-bg);
     min-height: 100vh;
 }
 
@@ -49,13 +49,13 @@ nav {
 }
 
 .enrollment-header h1 {
-    color: var(--red);
+    color: var(--site-heading);
     font-size: 2.5rem;
     margin-bottom: 0.5rem;
 }
 
 .enrollment-subtitle {
-    color: var(--gold);
+    color: var(--site-muted);
     font-size: 1.3rem;
     font-weight: bold;
 }
@@ -63,7 +63,7 @@ nav {
 
 
 .required {
-    color: var(--gold);
+    color: var(--site-heading);
     font-weight: bold;
 }
 
@@ -120,7 +120,7 @@ nav.scrolled {
 
 .progress-bar {
     height: 6px;
-    background-color: var(--cream);
+    background-color: var(--site-border);
     border-radius: 10px;
     margin-bottom: 1.5rem;
     overflow: hidden;
@@ -128,7 +128,7 @@ nav.scrolled {
 
 .progress-fill {
     height: 100%;
-    background: linear-gradient(90deg, var(--red) 0%, var(--gold) 100%);
+    background: var(--site-btn-bg);
     width: 20%;
     transition: width 0.4s ease;
 }
@@ -151,14 +151,14 @@ nav.scrolled {
     width: 45px;
     height: 45px;
     border-radius: 50%;
-    background-color: var(--cream);
-    color: var(--ink-light);
+    background-color: var(--site-alt-bg);
+    color: var(--site-muted);
     display: flex;
     align-items: center;
     justify-content: center;
     font-weight: bold;
     font-size: 1.1rem;
-    border: 3px solid var(--cream);
+    border: 3px solid var(--site-border-strong);
     transition: all 0.3s ease;
     z-index: 2;
     position: relative;
@@ -167,27 +167,27 @@ nav.scrolled {
 .step-label {
     margin-top: 0.5rem;
     font-size: 0.85rem;
-    color: var(--ink-light);
+    color: var(--site-muted);
     text-align: center;
     transition: all 0.3s ease;
 }
 
 .progress-step.active .step-circle {
-    background: linear-gradient(135deg, var(--red) 0%, var(--red-dark) 100%);
-    color: var(--white);
-    border-color: var(--red);
+    background: var(--site-btn-bg);
+    color: var(--site-btn-text);
+    border-color: var(--site-btn-bg);
     transform: scale(1.1);
 }
 
 .progress-step.active .step-label {
-    color: var(--red);
+    color: var(--site-heading);
     font-weight: bold;
 }
 
 .progress-step.completed .step-circle {
-    background-color: var(--gold);
-    color: var(--white);
-    border-color: var(--gold);
+    background-color: var(--site-heading);
+    color: var(--site-page-bg);
+    border-color: var(--site-heading);
 }
 
 .progress-step.completed .step-circle::after {
@@ -196,11 +196,11 @@ nav.scrolled {
 }
 
 .progress-step.completed .step-label {
-    color: var(--gold);
+    color: var(--site-heading);
 }
 
 .enrollment-instructions {
-    color: var(--ink-mid);
+    color: var(--site-text);
     font-size: 0.95rem;
     max-width: 700px;
     margin: 0.95rem auto 2rem auto;
@@ -211,7 +211,7 @@ nav.scrolled {
 ============================================= */
 
 .enrollment-form {
-    background-color: var(--white);
+    background-color: var(--site-card-bg);
     padding: 2.5rem;
     border-radius: var(--r-md);
     box-shadow: var(--shadow-lg);
@@ -245,16 +245,16 @@ nav.scrolled {
 }
 
 .step-title {
-    color: var(--red);
+    color: var(--site-heading);
     font-size: 1.8rem;
     margin-bottom: 2rem;
     text-align: center;
-    border-bottom: 3px solid var(--gold);
+    border-bottom: 3px solid var(--site-heading);
     padding-bottom: 0.5rem;
 }
 
 .subsection-title {
-    color: var(--ink);
+    color: var(--site-heading);
     font-size: 1.2rem;
     margin: 2rem 0 1rem 0;
     font-weight: 600;
@@ -283,12 +283,12 @@ nav.scrolled {
 .floating-input select {
     width: 100%;
     padding: 1.2rem 1rem 0.6rem 1rem;
-    border: 2px solid var(--cream);
+    border: 2px solid var(--site-border-strong);
     border-radius: var(--r-sm);
     font-size: 1rem;
     font-family: 'Arial', sans-serif;
     transition: all 0.3s ease;
-    background-color: var(--white);
+    background-color: var(--site-card-bg);
 }
 
 .floating-input label {
@@ -296,11 +296,11 @@ nav.scrolled {
     left: 1rem;
     top: 50%;
     transform: translateY(-50%);
-    color: var(--ink-light);
+    color: var(--site-muted);
     font-size: 1rem;
     pointer-events: none;
     transition: all 0.3s ease;
-    background-color: var(--white);
+    background-color: var(--site-card-bg);
     padding: 0 0.3rem;
 }
 
@@ -315,7 +315,7 @@ nav.scrolled {
     top: 0;
     left: 0.8rem;
     font-size: 0.75rem;
-    color: var(--red);
+    color: var(--site-heading);
     font-weight: 600;
 }
 
@@ -325,7 +325,7 @@ nav.scrolled {
     top: 0;
     left: 0.8rem;
     font-size: 0.75rem;
-    color: var(--red);
+    color: var(--site-heading);
     font-weight: 600;
 }
 
@@ -333,19 +333,19 @@ nav.scrolled {
 .floating-input input:focus,
 .floating-input select:focus {
     outline: none;
-    border-color: var(--gold);
-    box-shadow: 0 0 0 3px rgba(248, 131, 121, 0.1);
+    border-color: var(--site-heading);
+    box-shadow: 0 0 0 3px var(--site-tint);
 }
 
 /* Readonly state */
 .floating-input input:read-only {
-    background-color: var(--cream);
+    background-color: var(--site-alt-bg);
     cursor: not-allowed;
 }
 
 /* Disabled state */
 .floating-input select:disabled {
-    background-color: var(--cream);
+    background-color: var(--site-alt-bg);
     cursor: not-allowed;
     opacity: 0.6;
 }
@@ -374,28 +374,28 @@ nav.scrolled {
 }
 
 .btn-prev {
-    background-color: var(--cream);
-    color: var(--ink);
-    border: 2px solid var(--ink-light);
+    background-color: var(--site-card-bg);
+    color: var(--site-text);
+    border: 2px solid var(--site-border-strong);
 }
 
 .btn-prev:hover {
-    background-color: var(--ink-light);
-    color: var(--white);
+    background-color: var(--site-text);
+    color: var(--site-card-bg);
     transform: translateX(-5px);
 }
 
 .btn-next,
 .btn-submit {
-    background: linear-gradient(135deg, var(--red) 0%, var(--red-dark) 100%);
-    color: var(--white);
+    background: var(--site-btn-bg);
+    color: var(--site-btn-text);
     margin-left: auto;
 }
 
 .btn-next:hover,
 .btn-submit:hover {
     transform: translateX(5px);
-    box-shadow: 0 8px 20px rgba(117, 0, 20, 0.3);
+    box-shadow: var(--shadow-md);
 }
 
 /* =============================================
@@ -403,21 +403,21 @@ nav.scrolled {
 ============================================= */
 
 .review-section {
-    background-color: var(--cream);
+    background-color: var(--site-alt-bg);
     padding: 1.5rem;
     border-radius: var(--r-sm);
     margin-bottom: 1.5rem;
-    border-left: 4px solid var(--red);
+    border-left: 4px solid var(--site-heading);
 }
 
 .review-section h3 {
-    color: var(--red);
+    color: var(--site-heading);
     font-size: 1.2rem;
     margin-bottom: 1rem;
 }
 
 .review-content {
-    color: var(--ink);
+    color: var(--site-text);
     line-height: 1.8;
 }
 
@@ -426,7 +426,7 @@ nav.scrolled {
 }
 
 .review-content strong {
-    color: var(--red);
+    color: var(--site-heading);
     margin-right: 0.5rem;
 }
 
@@ -454,7 +454,7 @@ nav.scrolled {
 }
 
 .checkbox-label span {
-    color: var(--ink-mid);
+    color: var(--site-text);
     font-size: 0.95rem;
     line-height: 1.6;
 }
@@ -465,7 +465,7 @@ nav.scrolled {
 
 .success-message {
     display: none;
-    background-color: var(--white);
+    background-color: var(--site-card-bg);
     padding: 3rem;
     border-radius: var(--r-md);
     box-shadow: var(--shadow-lg);
@@ -482,8 +482,8 @@ nav.scrolled {
 .success-icon {
     width: 80px;
     height: 80px;
-    background: var(--gold);
-    color: var(--white);
+    background: var(--site-btn-bg);
+    color: var(--site-btn-text);
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -493,18 +493,18 @@ nav.scrolled {
 }
 
 .success-message h2 {
-    color: var(--red);
+    color: var(--site-heading);
     margin-bottom: 1rem;
 }
 
 .success-message p {
-    color: var(--ink-mid);
+    color: var(--site-text);
     line-height: 1.8;
     margin-bottom: 1rem;
 }
 
 #referenceNumber {
-    color: var(--gold);
+    color: var(--site-heading);
     font-weight: bold;
     font-size: 1.2rem;
 }
@@ -532,7 +532,7 @@ nav.scrolled {
 }
 
 .checkbox-label-inline span {
-    color: var(--ink-mid);
+    color: var(--site-text);
     font-size: 0.85rem;
 }
 
@@ -543,7 +543,7 @@ nav.scrolled {
 .input-hint {
     display: block;
     margin-top: 0.3rem;
-    color: var(--ink-light);
+    color: var(--site-muted);
     font-size: 0.8rem;
     font-style: italic;
 }
@@ -572,33 +572,33 @@ nav.scrolled {
 
 /* ✅ OPTIONAL FIELDS (not required) - Never show green/red */
 .floating-input input:not([required]) {
-    border-color: var(--cream) !important;
+    border-color: var(--site-border-strong) !important;
 }
 
 .floating-input input:not([required]):focus {
-    border-color: var(--gold) !important;
+    border-color: var(--site-heading) !important;
 }
 
 .floating-input input:not([required]) ~ label {
-    color: var(--ink-light);
+    color: var(--site-muted);
 }
 
 .floating-input input:not([required]):focus ~ label,
 .floating-input input:not([required]):not(:placeholder-shown) ~ label {
-    color: var(--red);
+    color: var(--site-heading);
 }
 
 /* ✅ Readonly and disabled fields - Always gray */
 .floating-input input:read-only,
 .floating-input input:disabled,
 .floating-input select:disabled {
-    border-color: var(--cream) !important;
+    border-color: var(--site-border-strong) !important;
 }
 
 .floating-input input:read-only ~ label,
 .floating-input input:disabled ~ label,
 .floating-input select:disabled ~ label {
-    color: var(--ink-light) !important;
+    color: var(--site-muted) !important;
 }
 
 /* ✅ SELECT elements validation */
@@ -613,13 +613,13 @@ nav.scrolled {
 /* Default state for all inputs */
 .floating-input input,
 .floating-input select {
-    border-color: var(--cream);
+    border-color: var(--site-border-strong);
 }
 
 /* Focus state (when typing) */
 .floating-input input:focus,
 .floating-input select:focus {
-    border-color: var(--gold);
+    border-color: var(--site-heading);
 }
 
 /* =============================================
@@ -650,7 +650,7 @@ nav.scrolled {
     transform: translateY(-50%);
     font-size: 1.3rem;
     pointer-events: none;
-    color: var(--red);
+    color: var(--site-heading);
 }
 
 /* Calendar Overlay */
@@ -674,14 +674,14 @@ nav.scrolled {
 
 /* Calendar Popup */
 .calendar-popup {
-    background: linear-gradient(135deg, var(--white) 0%, var(--cream) 100%);
+    background: var(--site-card-bg);
     border-radius: var(--r-md);
-    box-shadow: 0 20px 60px rgba(117, 0, 20, 0.3);
+    box-shadow: var(--shadow-lg);
     padding: 1.5rem;
     max-width: 380px;
     width: 90%;
     animation: slideUp 0.3s ease;
-    border: 3px solid var(--red);
+    border: 3px solid var(--site-heading);
 }
 
 @keyframes slideUp {
@@ -702,13 +702,13 @@ nav.scrolled {
     align-items: center;
     margin-bottom: 1.5rem;
     padding-bottom: 1rem;
-    border-bottom: 3px solid var(--red);
+    border-bottom: 3px solid var(--site-heading);
 }
 
 
 .calendar-nav {
-    background: linear-gradient(135deg, var(--red) 0%, var(--red-dark) 100%);
-    color: var(--white);
+    background: var(--site-btn-bg);
+    color: var(--site-btn-text);
     border: none;
     width: 40px;
     height: 40px;
@@ -718,7 +718,7 @@ nav.scrolled {
     justify-content: center;
     cursor: pointer;
     transition: all 0.3s ease;
-    box-shadow: 0 4px 10px rgba(117, 0, 20, 0.2);
+    box-shadow: var(--shadow-sm);
 }
 
 .calendar-nav span {
@@ -729,7 +729,7 @@ nav.scrolled {
 
 .calendar-nav:hover {
     transform: scale(1.1);
-    box-shadow: 0 6px 15px rgba(117, 0, 20, 0.4);
+    box-shadow: var(--shadow-md);
 }
 
 .calendar-nav:active {
@@ -746,11 +746,11 @@ nav.scrolled {
 
 .calendar-weekdays div {
     text-align: center;
-    color: var(--gold);
+    color: var(--site-muted);
     font-weight: bold;
     font-size: 0.9rem;
     padding: 0.5rem 0;
-    background-color: var(--cream);
+    background-color: var(--site-alt-bg);
     border-radius: var(--r-sm);
 }
 
@@ -770,52 +770,52 @@ nav.scrolled {
     border-radius: var(--r-sm);
     cursor: pointer;
     transition: all 0.3s ease;
-    color: var(--ink);
+    color: var(--site-text);
     font-size: 0.95rem;
     font-weight: 500;
-    background-color: var(--white);
+    background-color: var(--site-card-bg);
     border: 2px solid transparent;
 }
 
 .calendar-day:hover {
-    background: linear-gradient(135deg, var(--cream-dark) 0%, var(--cream) 100%);
+    background: var(--site-alt-bg);
     transform: scale(1.1);
-    border-color: var(--gold);
+    border-color: var(--site-heading);
 }
 
 .calendar-day.selected {
-    background: linear-gradient(135deg, var(--red) 0%, var(--red-dark) 100%);
-    color: var(--white);
+    background: var(--site-btn-bg);
+    color: var(--site-btn-text);
     font-weight: bold;
     transform: scale(1.05);
-    box-shadow: 0 4px 12px rgba(117, 0, 20, 0.3);
+    box-shadow: var(--shadow-sm);
 }
 
 .calendar-day.today {
-    border: 2px solid var(--gold);
+    border: 2px solid var(--site-heading);
     font-weight: bold;
-    background-color: var(--cream-dark);
+    background-color: var(--site-alt-bg);
 }
 
 .calendar-day.today.selected {
-    border-color: var(--white);
+    border-color: var(--site-btn-text);
 }
 
 .calendar-day.disabled {
-    color: var(--ink-light);
+    color: var(--site-muted);
     cursor: not-allowed;
     opacity: 0.3;
-    background-color: var(--cream);
+    background-color: var(--site-alt-bg);
 }
 
 .calendar-day.disabled:hover {
     transform: none;
     border-color: transparent;
-    background-color: var(--cream);
+    background-color: var(--site-alt-bg);
 }
 
 .calendar-day.other-month {
-    color: var(--ink-light);
+    color: var(--site-muted);
     opacity: 0.4;
 }
 
@@ -825,7 +825,7 @@ nav.scrolled {
     gap: 0.5rem;
     justify-content: space-between;
     padding-top: 1rem;
-    border-top: 2px solid var(--cream);
+    border-top: 2px solid var(--site-border);
 }
 
 .calendar-today-btn,
@@ -842,35 +842,35 @@ nav.scrolled {
 }
 
 .calendar-today-btn {
-    background-color: var(--gold);
-    color: var(--white);
+    background-color: var(--site-heading);
+    color: var(--site-card-bg);
 }
 
 .calendar-today-btn:hover {
-    background-color: var(--red);
+    background-color: var(--site-btn-hover);
     transform: translateY(-2px);
-    box-shadow: 0 4px 10px rgba(248, 131, 121, 0.3);
+    box-shadow: var(--shadow-sm);
 }
 
 .calendar-clear-btn {
-    background-color: var(--cream);
-    color: var(--ink);
-    border: 2px solid var(--ink-light);
+    background-color: var(--site-card-bg);
+    color: var(--site-text);
+    border: 2px solid var(--site-border-strong);
 }
 
 .calendar-clear-btn:hover {
-    background-color: var(--ink-light);
-    color: var(--white);
+    background-color: var(--site-text);
+    color: var(--site-card-bg);
 }
 
 .calendar-close-btn {
-    background: linear-gradient(135deg, var(--red) 0%, var(--red-dark) 100%);
-    color: var(--white);
+    background: var(--site-btn-bg);
+    color: var(--site-btn-text);
 }
 
 .calendar-close-btn:hover {
     transform: translateY(-2px);
-    box-shadow: 0 6px 15px rgba(117, 0, 20, 0.4);
+    box-shadow: var(--shadow-md);
 }
 
 
@@ -881,7 +881,7 @@ nav.scrolled {
     align-items: center;
     margin-bottom: 1.5rem;
     padding-bottom: 1rem;
-    border-bottom: 3px solid var(--red);
+    border-bottom: 3px solid var(--site-heading);
     position: relative;
 }
 
@@ -896,7 +896,7 @@ nav.scrolled {
 
 .calendar-month-clickable,
 .calendar-year-clickable {
-    color: var(--red);
+    color: var(--site-heading);
     font-weight: bold;
     cursor: pointer;
     padding: 0.3rem 1rem;
@@ -911,12 +911,12 @@ nav.scrolled {
 
 .calendar-year-clickable {
     font-size: 1.1rem;
-    color: var(--gold);
+    color: var(--site-muted);
 }
 
 .calendar-month-clickable:hover,
 .calendar-year-clickable:hover {
-    background-color: var(--cream-dark);
+    background-color: var(--site-alt-bg);
     transform: scale(1.05);
 }
 
@@ -945,10 +945,10 @@ nav.scrolled {
 }
 
 .calendar-dropdown-content {
-    background-color: var(--white);
+    background-color: var(--site-card-bg);
     border-radius: var(--r-md);
     padding: 1.5rem;
-    box-shadow: 0 10px 40px rgba(117, 0, 20, 0.3);
+    box-shadow: var(--shadow-lg);
     max-width: 400px;
     width: 90%;
     max-height: 80vh;
@@ -957,11 +957,11 @@ nav.scrolled {
 }
 
 .calendar-dropdown-content h3 {
-    color: var(--red);
+    color: var(--site-heading);
     margin-bottom: 1rem;
     text-align: center;
     font-size: 1.3rem;
-    border-bottom: 2px solid var(--red);
+    border-bottom: 2px solid var(--site-heading);
     padding-bottom: 0.5rem;
 }
 
@@ -974,26 +974,26 @@ nav.scrolled {
 
 .calendar-dropdown-option {
     padding: 1rem;
-    background-color: var(--cream);
-    border: 2px solid var(--cream);
+    background-color: var(--site-alt-bg);
+    border: 2px solid var(--site-border);
     border-radius: var(--r-sm);
     text-align: center;
     cursor: pointer;
     transition: all 0.3s ease;
     font-weight: 600;
-    color: var(--ink);
+    color: var(--site-text);
 }
 
 .calendar-dropdown-option:hover {
-    background: linear-gradient(135deg, var(--cream-dark) 0%, var(--cream) 100%);
-    border-color: var(--gold);
+    background: var(--site-card-bg);
+    border-color: var(--site-heading);
     transform: scale(1.05);
 }
 
 .calendar-dropdown-option.selected {
-    background: linear-gradient(135deg, var(--red) 0%, var(--red-dark) 100%);
-    color: var(--white);
-    border-color: var(--red);
+    background: var(--site-btn-bg);
+    color: var(--site-btn-text);
+    border-color: var(--site-btn-bg);
     transform: scale(1.05);
 }
 
@@ -1176,14 +1176,14 @@ nav.scrolled {
     max-width: 640px;
     margin: 2rem auto;
     padding: 2rem 1.5rem;
-    background: var(--white);
-    border: 1px solid var(--cream-dark);
+    background: var(--site-card-bg);
+    border: 1px solid var(--site-border);
     border-radius: var(--r-md);
     text-align: center;
-    color: var(--ink);
+    color: var(--site-text);
 }
-.enrollment-unavailable h2 { color: var(--red); font-size: 1.25rem; margin-bottom: .5rem; }
-.enrollment-unavailable p  { color: var(--ink-mid); }
+.enrollment-unavailable h2 { color: var(--site-heading); font-size: 1.25rem; margin-bottom: .5rem; }
+.enrollment-unavailable p  { color: var(--site-text); }
 .enrollment-unavailable[hidden],
 .enrollment-form[hidden],
 .progress-container[hidden] { display: none !important; }

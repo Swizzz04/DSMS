@@ -32,6 +32,7 @@ import { resolveSettingsCampus, picksCampusInHeader, canEditFees, canResetFees }
 import { frameworksInUse, changedLockedFrameworks } from '../utils/schoolYearLock'
 import WorkflowConfigTab from '../components/settings/WorkflowConfigTab'
 import RolePermissionsTab from '../components/settings/RolePermissionsTab'
+import WebsiteColorsEditor from '../components/settings/WebsiteColorsEditor'
 import { getGradingFrameworks, saveGradingFrameworks, DEFAULT_TRANSMUTATION_TABLE, DEFAULT_GRADING_FRAMEWORKS, getCollegeGradingFrameworks, saveCollegeGradingFrameworks, DEFAULT_COLLEGE_GRADING_FRAMEWORKS } from '../engines/gradingEngine'
 
 // Remembers which grading-framework tab was open (Settings → Grade Levels), so it survives logout/login
@@ -1109,7 +1110,7 @@ export default function Settings() {
     hasBasicEd: true, hasCollege: false, collegePrograms: [], newProgram: '',
   })
   // Collapsible sections for School Info tab
-  const [infoSections, setInfoSections] = useState({ general: true, branding: false, loginPage: false, campuses: false, faq: false, about: false, programs: false, admissions: false })
+  const [infoSections, setInfoSections] = useState({ general: true, branding: false, websiteColors: false, loginPage: false, campuses: false, faq: false, about: false, programs: false, admissions: false })
   // Accordion: opening a card closes the others; clicking the open card closes it.
   const toggleInfoSection = (key) => {
     const opening = !infoSections[key]
@@ -1152,6 +1153,8 @@ export default function Settings() {
         programs:    saved.programs    || DEFAULT_WEBSITE_CONTENT.programs,
         requirements: saved.requirements || DEFAULT_WEBSITE_CONTENT.requirements,
         steps: saved.steps || DEFAULT_WEBSITE_CONTENT.steps,
+        // The website's own colours (Website Colors section); left out until the school picks some
+        ...(saved.websiteTheme ? { websiteTheme: saved.websiteTheme } : {}),
       }
     } catch { return { ...DEFAULT_WEBSITE_CONTENT } }
   })
@@ -2363,7 +2366,7 @@ export default function Settings() {
                   </div>
                   <div>
                     <h4 className="text-sm font-semibold text-[var(--color-text-primary)] mb-3 flex items-center gap-2"><Paintbrush className="w-4 h-4 text-[var(--color-text-muted)]" /> System Colors</h4>
-                    <p className="text-xs text-[var(--color-text-muted)] mb-3">These colors are used throughout the system and the school website.</p>
+                    <p className="text-xs text-[var(--color-text-muted)] mb-3">These colors are used throughout the system. The public website has its own colours in Website Colors below.</p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
                         <ColorPicker label="Primary Color" value={websiteContent.primaryColor || DEFAULT_WEBSITE_CONTENT.primaryColor} onChange={v => setWebsiteContent({ ...websiteContent, primaryColor: v })} compareValue={websiteContent.secondaryColor || DEFAULT_WEBSITE_CONTENT.secondaryColor} compareLabel="Secondary" />
@@ -2375,7 +2378,6 @@ export default function Settings() {
                           <p className="text-[10px] text-[var(--color-text-muted)]">• Card left-border accents (stat cards)</p>
                           <p className="text-[10px] text-[var(--color-text-muted)]">• Page headings and section titles</p>
                           <p className="text-[10px] text-[var(--color-text-muted)]">• Active tab indicators</p>
-                          <p className="text-[10px] text-[var(--color-text-muted)]">• Website header, footer, and CTA buttons</p>
                         </div>
                       </div>
                       <div>
@@ -2386,7 +2388,6 @@ export default function Settings() {
                           <p className="text-[10px] text-[var(--color-text-muted)]">• Secondary buttons and links</p>
                           <p className="text-[10px] text-[var(--color-text-muted)]">• Input focus ring color</p>
                           <p className="text-[10px] text-[var(--color-text-muted)]">• Secondary headings and subtext</p>
-                          <p className="text-[10px] text-[var(--color-text-muted)]">• Website navigation and section headers</p>
                         </div>
                       </div>
                     </div>
@@ -2394,6 +2395,28 @@ export default function Settings() {
 
                   <p className="text-xs text-[var(--color-text-muted)] mt-3 flex items-center gap-1.5"><Info className="w-3.5 h-3.5 shrink-0" /> Click Save Changes to apply these colors to the system. They are stored on this device until the backend is connected.</p>
 
+                  <div className="flex justify-end"><button onClick={saveWebsiteContent} className="px-4 py-2 bg-[var(--color-action)] text-[var(--color-action-contrast)] rounded-lg hover:bg-[var(--color-action-hover)] transition-colors flex items-center gap-2 text-sm font-semibold"><Save className="w-4 h-4" /> Save Changes</button></div>
+                </div>
+              </AccordionBody>
+            </div>
+
+            {/* ── Section 2b: Website Colors — the public website's own colours ── */}
+            <div id="info-section-websiteColors" className="scroll-mt-20 bg-[var(--color-bg-card)] rounded-2xl shadow-sm border border-[var(--color-border)] overflow-hidden">
+              <button onClick={() => toggleInfoSection('websiteColors')} aria-expanded={infoSections.websiteColors} className="w-full flex items-center justify-between p-5 row-hover transition text-left">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 bg-primary/10 rounded-lg flex items-center justify-center"><Paintbrush className="w-4 h-4 text-[var(--color-primary-readable)]" /></div>
+                  <div><h3 className="text-sm font-bold text-[var(--color-text-primary)]">Website Colors</h3><p className="text-xs text-[var(--color-text-muted)]">Colours of the public website, from backgrounds to text</p></div>
+                </div>
+                <ChevronDown className={`w-5 h-5 text-[var(--color-text-muted)] transition-transform ${infoSections.websiteColors ? 'rotate-180' : ''}`} />
+              </button>
+              <AccordionBody open={infoSections.websiteColors}>
+                <div className="border-t border-[var(--color-border)] p-5 space-y-5">
+                  <WebsiteColorsEditor
+                    value={websiteContent.websiteTheme}
+                    onChange={theme => setWebsiteContent({ ...websiteContent, websiteTheme: theme })}
+                    schoolName={websiteContent.schoolName}
+                  />
+                  <p className="text-xs text-[var(--color-text-muted)] flex items-center gap-1.5"><Info className="w-3.5 h-3.5 shrink-0" /> Click Save Changes, then reload the website to see the new colours. They are stored on this device until the backend is connected.</p>
                   <div className="flex justify-end"><button onClick={saveWebsiteContent} className="px-4 py-2 bg-[var(--color-action)] text-[var(--color-action-contrast)] rounded-lg hover:bg-[var(--color-action-hover)] transition-colors flex items-center gap-2 text-sm font-semibold"><Save className="w-4 h-4" /> Save Changes</button></div>
                 </div>
               </AccordionBody>
