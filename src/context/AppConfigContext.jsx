@@ -57,6 +57,7 @@ import {
   computeStudentBill,
 } from '../config/appConfig'
 import { useAuth } from './AuthContext'
+import { buildPublicCatalog, publishPublicCatalog } from '../utils/publicCatalogBridge'
 import { useCampusFilter } from './CampusFilterContext'
 
 const STORAGE_KEY = 'almirene_app_config'
@@ -310,6 +311,14 @@ export function AppConfigProvider({ children }) {
     [config.feeStructure]
   )
   const campusProgramsMap = useMemo(() => buildCampusProgramsMap(config.campuses, getProgramYears), [config.campuses, getProgramYears])
+
+  // Public website catalog (campuses, grade levels, programs): republished whenever these change,
+  // so the enrollment form and the home page always match Settings (utils/publicCatalogBridge.js).
+  useEffect(() => {
+    publishPublicCatalog(buildPublicCatalog({
+      campuses: config.campuses, groupsFor: getCampusGroups, programYearsFor: getProgramYears,
+    }))
+  }, [config.campuses, getCampusGroups, getProgramYears])
 
   // ── Per-campus helpers (all read from live config) ──────────────
   const getCollegeGrades = useCallback((campusKey) =>

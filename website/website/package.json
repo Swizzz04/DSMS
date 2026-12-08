@@ -1,0 +1,13 @@
+{
+  "name": "almirene-website",
+  "private": true,
+  "version": "1.0.0",
+  "description": "ALMIRENE DX public school website and online enrollment form (plain HTML/CSS/JS).",
+  "type": "module",
+  "scripts": {
+    "dev": "vite"
+  },
+  "devDependencies": {
+    "vite": "^7.3.0"
+  }
+}

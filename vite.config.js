@@ -31,6 +31,13 @@ export default defineConfig({
     },
   },
   server: {
+    // The public website lives in its own folder (website/) with its own dev server on port 5175.
+    // During development it is opened through this server at http://localhost:5173/site/ so both
+    // share one address and one browser storage (the enrollment form and the public catalog depend
+    // on that until the backend API exists). Start both with: npm run dev:all
+    proxy: {
+      '/site': { target: 'http://localhost:5175', changeOrigin: false, ws: true },
+    },
     // Warm up frequently used files
     warmup: {
       clientFiles: [
