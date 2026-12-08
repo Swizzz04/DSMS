@@ -21,11 +21,12 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import {
-  Plus, Trash2, Pencil, ArrowUp, ArrowDown, Save, RotateCcw, X, Info,
+  Plus, Trash2, Pencil, Save, RotateCcw, X, Info,
   AlertCircle, Check, ShieldCheck, Shield, BookOpen, CreditCard, Building2,
-  Users, GraduationCap, UserCheck, Presentation, Undo2, ArrowLeft, ArrowRight,
+  Users, GraduationCap, UserCheck, Presentation, Undo2,
 } from 'lucide-react'
 import GroupedSelect from '../GroupedSelect'
+import SortableList from '../SortableList'
 import { ConfirmDialog, ModalPortal, useToast, ToastContainer } from '../UIComponents'
 import { useAuth } from '../../context/AuthContext'
 import { useAppConfig } from '../../context/AppConfigContext'
@@ -583,21 +584,7 @@ export default function ClearanceRequirementsEditor({ campusKey, campusName }) {
     else patchScope({ requirements: list })
   }
 
-  const move = (index, delta) => {
-    const to = index + delta
-    if (to < 0 || to >= draft.length) return
-    const next = [...draft]
-    ;[next[index], next[to]] = [next[to], next[index]]
-    setList(next)
-  }
-
-  const moveReason = (delta) => {
-    const to = reasonIndex + delta
-    if (reasonIndex < 0 || to < 0 || to >= sd.reasons.length) return
-    const next = [...sd.reasons]
-    ;[next[reasonIndex], next[to]] = [next[to], next[reasonIndex]]
-    patchScope({ reasons: next })
-  }
+  // Order changes come from dragging (SortableList): requirements via setList, reasons via patchScope.
 
   const handleModalSave = (req) => {
     if (modal.mode === 'add') setList([...draft, req])
@@ -762,14 +749,24 @@ export default function ClearanceRequirementsEditor({ campusKey, campusName }) {
               ${target === 'standard' ? 'is-selected' : 'bg-[var(--color-bg-card)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-primary-readable)]'}`}>
             Standard list
           </button>
-          {sd.reasons.map(r => (
-            <button key={r.id} type="button" onClick={() => setTarget(r.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors inline-flex items-center gap-1.5
-                ${target === r.id ? 'is-selected' : 'bg-[var(--color-bg-card)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-primary-readable)]'}`}>
-              {r.label}
-              {Array.isArray(r.requirements) && <span className="w-1.5 h-1.5 rounded-full bg-current opacity-70" title="Has its own requirements" />}
-            </button>
-          ))}
+          {/* Reasons: drag the handle to change the order the Registrar sees */}
+          <SortableList
+            items={sd.reasons} getId={r => r.id} getLabel={r => r.label} layout="wrap" small
+            onReorder={next => patchScope({ reasons: next })}
+            as="div" className="contents" itemAs="div"
+            itemClassName={r => `inline-flex items-center rounded-lg text-xs font-semibold border transition-colors pl-1
+              ${target === r.id ? 'is-selected' : 'bg-[var(--color-bg-card)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-primary-readable)]'}`}
+            renderItem={(r, i, { handle }) => (
+              <>
+                {handle}
+                <button type="button" onClick={() => setTarget(r.id)} aria-pressed={target === r.id}
+                  className="pr-3 pl-1 py-1.5 inline-flex items-center gap-1.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                  {r.label}
+                  {Array.isArray(r.requirements) && <span className="w-1.5 h-1.5 rounded-full bg-current opacity-70" title="Has its own requirements" />}
+                </button>
+              </>
+            )}
+          />
           <button type="button" onClick={() => setReasonModal({ mode: 'add' })}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs border border-dashed border-[var(--color-border)] text-[var(--color-text-muted)] hover:border-[var(--color-primary-readable)] hover:text-[var(--color-primary-readable)] transition-colors">
             <Plus size={12} /> Add reason
@@ -802,10 +799,6 @@ export default function ClearanceRequirementsEditor({ campusKey, campusName }) {
 
           {activeReason && (
             <div className="flex items-center gap-0.5 shrink-0">
-              <button type="button" className="icon-btn-ghost" aria-label={`Move ${activeReason.label} earlier`}
-                disabled={reasonIndex === 0} onClick={() => moveReason(-1)}><ArrowLeft size={14} /></button>
-              <button type="button" className="icon-btn-ghost" aria-label={`Move ${activeReason.label} later`}
-                disabled={reasonIndex === sd.reasons.length - 1} onClick={() => moveReason(1)}><ArrowRight size={14} /></button>
               <button type="button" className="icon-btn-ghost" aria-label={`Edit reason ${activeReason.label}`}
                 onClick={() => setReasonModal({ mode: 'edit' })}><Pencil size={14} /></button>
               <button type="button" className="icon-btn-ghost" aria-label={`Remove reason ${activeReason.label}`}
@@ -847,12 +840,16 @@ export default function ClearanceRequirementsEditor({ campusKey, campusName }) {
               No requirements yet. Add one so students have something to clear.
             </div>
           ) : (
-            <ol className="space-y-2">
-              {draft.map((req, i) => {
+            <SortableList
+              items={draft} getId={req => req.id} getLabel={req => req.label}
+              onReorder={setList} disabled={readOnly}
+              as="ol" className="space-y-2"
+              itemClassName={`flex items-start gap-3 p-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-card)] ${readOnly ? 'opacity-75' : ''}`}
+              renderItem={(req, i, { handle }) => {
                 const Icon = iconFor(req)
                 return (
-                  <li key={req.id}
-                    className={`flex items-start gap-3 p-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-card)] ${readOnly ? 'opacity-75' : ''}`}>
+                  <>
+                    {handle && <div className="self-center -ml-1">{handle}</div>}
                     <div className="w-9 h-9 rounded-lg bg-[var(--color-bg-subtle)] flex items-center justify-center shrink-0 text-[var(--color-primary-readable)]">
                       <Icon size={16} />
                     </div>
@@ -870,20 +867,16 @@ export default function ClearanceRequirementsEditor({ campusKey, campusName }) {
 
                     {!readOnly && (
                       <div className="flex items-center gap-0.5 shrink-0">
-                        <button type="button" className="icon-btn-ghost" aria-label={`Move ${req.label} up`}
-                          disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={14} /></button>
-                        <button type="button" className="icon-btn-ghost" aria-label={`Move ${req.label} down`}
-                          disabled={i === draft.length - 1} onClick={() => move(i, 1)}><ArrowDown size={14} /></button>
                         <button type="button" className="icon-btn-ghost" aria-label={`Edit ${req.label}`}
                           onClick={() => setModal({ mode: 'edit', index: i })}><Pencil size={14} /></button>
                         <button type="button" className="icon-btn-ghost" aria-label={`Remove ${req.label}`}
                           onClick={() => setRemoveIndex(i)}><Trash2 size={14} /></button>
                       </div>
                     )}
-                  </li>
+                  </>
                 )
-              })}
-            </ol>
+              }}
+            />
           )}
 
           <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-[var(--color-info-light)] border border-[var(--color-info-border)] text-xs text-[var(--color-info-text)]">

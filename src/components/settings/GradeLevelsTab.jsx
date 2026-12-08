@@ -12,8 +12,9 @@
  */
 
 import { useMemo, useState } from 'react'
-import { Plus, X, ChevronUp, ChevronDown, Lock, RotateCcw, Save, Info, Trash2 } from 'lucide-react'
+import { Plus, X, ChevronDown, Lock, RotateCcw, Save, Info, Trash2 } from 'lucide-react'
 import { ConfirmDialog } from '../UIComponents'
+import SortableList from '../SortableList'
 import { normalizeCapacity, DEFAULT_SECTION_CAPACITY, MIN_SECTION_CAPACITY, MAX_SECTION_CAPACITY } from '../../config/appConfig'
 import { toSectionRecords, countBySection, overCapacity } from '../../utils/sectionCapacity'
 
@@ -22,13 +23,34 @@ const MAX_NAME = 40
 const clone = (groups) => (groups || []).map(g => ({ label: g.label, options: [...(g.options || [])] }))
 const sameLists = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
-function moveItem(list, from, to) {
-  if (to < 0 || to >= list.length) return list
-  const next = [...list]
-  const [x] = next.splice(from, 1)
-  next.splice(to, 0, x)
-  return next
+/**
+ * Accordion panel: slides open / shut (height via grid rows, ~0.2 s; none with reduced motion).
+ * A closed panel is `inert`, so nothing inside it can be tabbed to or clicked.
+ */
+function Collapse({ open, id, children }) {
+  return (
+    <div id={id} inert={!open}
+      className={`grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none ${open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'}`}>
+      <div className="overflow-hidden min-h-0">{children}</div>
+    </div>
+  )
 }
+
+/** Accordion row trigger: name, badges, section count and a chevron that turns when open. */
+function RowTrigger({ open, controls, onToggle, children, count }) {
+  return (
+    <button type="button" onClick={onToggle} aria-expanded={open} aria-controls={controls}
+      className="flex-1 min-w-0 flex items-center gap-2 text-left py-1 -my-1 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+      {children}
+      <span className="ml-auto text-xs text-[var(--color-text-muted)] whitespace-nowrap">
+        {count > 0 ? `${count} section${count === 1 ? '' : 's'}` : ''}
+      </span>
+      <ChevronDown className={`w-4 h-4 shrink-0 text-[var(--color-text-muted)] transition-transform duration-200 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`} />
+    </button>
+  )
+}
+
+const panelId = (key) => `sections-${String(key).replace(/[^A-Za-z0-9]+/g, '-')}`
 
 /** How many students are enrolled per level at this campus (from the saved enrollments). */
 function countEnrolled(campusName, campusKey) {
@@ -70,16 +92,18 @@ function SectionNames({ label, names, newName, setNewName, error, onAdd, onChang
         </p>
       )}
       {names.length > 0 && (
-        <ol className="flex flex-wrap gap-2 mb-2">
-          {names.map((n, i) => (
-            <li key={`${n}-${i}`} className="inline-flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-full bg-[var(--color-bg-card)] border border-[var(--color-border)] text-sm text-[var(--color-text-primary)]">
+        <SortableList
+          items={names} getId={n => n} getLabel={n => n} onReorder={onChange} layout="wrap" small
+          as="ol" className="flex flex-wrap gap-2 mb-2"
+          itemClassName="inline-flex items-center gap-1 pl-1.5 pr-1 py-1 rounded-full bg-[var(--color-bg-card)] border border-[var(--color-border)] text-sm text-[var(--color-text-primary)]"
+          renderItem={(n, i, { handle }) => (
+            <>
+              {handle}
               <span className="text-[10px] text-[var(--color-text-muted)]">{i + 1}.</span> {n}
-              <button className={iconBtn} disabled={i === 0} onClick={() => onChange(moveItem(names, i, i - 1))} aria-label={`Move ${n} earlier`}><ChevronUp className="w-3.5 h-3.5 -rotate-90" /></button>
-              <button className={iconBtn} disabled={i === names.length - 1} onClick={() => onChange(moveItem(names, i, i + 1))} aria-label={`Move ${n} later`}><ChevronDown className="w-3.5 h-3.5 -rotate-90" /></button>
               <button className={iconBtn} onClick={() => onChange(names.filter((_, k) => k !== i))} aria-label={`Remove section ${n}`}><X className="w-3.5 h-3.5" /></button>
-            </li>
-          ))}
-        </ol>
+            </>
+          )}
+        />
       )}
       <div className="flex gap-2">
         <input value={newName} maxLength={40} onChange={e => setNewName(e.target.value)}
@@ -232,6 +256,8 @@ export default function GradeLevelsTab({
     setDraftSections(d => ({ ...d, [key]: [...list, name] })); setNewSection(''); setSectionError('')
   }
   const setSectionList = (key, list) => setDraftSections(d => ({ ...d, [key]: list }))
+  // Accordion: opening a level closes the one that was open
+  const toggleSections = (key) => { setOpenSections(o => (o === key ? null : key)); setNewSection(''); setSectionError('') }
   // A renamed level keeps its section names
   const moveSectionKey = (from, to) => {
     if (from === to) return
@@ -400,9 +426,14 @@ export default function GradeLevelsTab({
         )}
       </div>
 
-      {/* Groups */}
-      {draft.map((group, gi) => (
-        <div key={`${group.label}-${gi}`} className="bg-[var(--color-bg-card)] rounded-2xl shadow-sm border border-[var(--color-border)] p-5">
+      {/* Groups (drag the handle to reorder) */}
+      <SortableList
+        items={draft} getId={g => g.label} getLabel={g => g.label}
+        onReorder={next => { setDraft(next); setRenaming(null) }}
+        as="div" className="space-y-4" itemAs="div"
+        itemClassName="bg-[var(--color-bg-card)] rounded-2xl shadow-sm border border-[var(--color-border)] p-5"
+        renderItem={(group, gi, { handle: groupHandle }) => (
+        <>
           <div className="flex items-center gap-2 mb-3">
             {renaming && renaming.g === gi && renaming.i === null ? (
               <>
@@ -415,10 +446,9 @@ export default function GradeLevelsTab({
               </>
             ) : (
               <>
+                {groupHandle}
                 <h3 className="flex-1 min-w-0 text-base font-bold text-[var(--color-text-primary)] truncate">{group.label}</h3>
                 <span className="text-xs text-[var(--color-text-muted)] whitespace-nowrap">{group.options.length} level{group.options.length !== 1 ? 's' : ''}</span>
-                <button className={iconBtn} disabled={gi === 0} onClick={() => setDraft(d => moveItem(d, gi, gi - 1))} aria-label="Move group up"><ChevronUp className="w-4 h-4" /></button>
-                <button className={iconBtn} disabled={gi === draft.length - 1} onClick={() => setDraft(d => moveItem(d, gi, gi + 1))} aria-label="Move group down"><ChevronDown className="w-4 h-4" /></button>
                 <button className="px-2 py-1 text-xs font-medium rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] transition"
                   onClick={() => startRename(gi, null)}>Rename</button>
                 <button className={iconBtn} onClick={() => removeGroup(gi)} aria-label="Remove group" title={groupLockedCount(group) ? 'Has enrolled students' : 'Remove group'}>
@@ -428,15 +458,23 @@ export default function GradeLevelsTab({
             )}
           </div>
 
-          <ul className="divide-y divide-[var(--color-border)] border border-[var(--color-border)] rounded-xl overflow-hidden">
-            {group.options.length === 0 && (
+          {group.options.length === 0 ? (
+            <ul className="border border-[var(--color-border)] rounded-xl overflow-hidden">
               <li className="px-3 py-3 text-xs text-[var(--color-text-muted)]">No levels yet. A group with no levels is dropped when you save.</li>
-            )}
-            {group.options.map((level, oi) => {
+            </ul>
+          ) : (
+          <SortableList
+            items={group.options} getId={l => l} getLabel={l => l}
+            onReorder={next => { setDraft(d => d.map((g, i) => i === gi ? { ...g, options: next } : g)); setRenaming(null) }}
+            className="divide-y divide-[var(--color-border)] border border-[var(--color-border)] rounded-xl"
+            itemClassName="bg-[var(--color-bg-card)] first:rounded-t-xl last:rounded-b-xl"
+            renderItem={(level, oi, { handle }) => {
               const n = lockedCount(level)
               const editing = renaming && renaming.g === gi && renaming.i === oi
+              const open = openSections === level && !editing
               return (
-                <li key={`${level}-${oi}`} className="flex flex-wrap items-center gap-2 px-3 py-2 bg-[var(--color-bg-card)]">
+                <>
+                <div className="flex flex-wrap items-center gap-2 px-3 py-2">
                   {editing ? (
                     <>
                       <input autoFocus value={renaming.text} maxLength={MAX_NAME + 10}
@@ -448,36 +486,37 @@ export default function GradeLevelsTab({
                     </>
                   ) : (
                     <>
-                      <span className="flex-1 min-w-0 text-sm text-[var(--color-text-primary)] truncate">{level}</span>
-                      {n > 0 && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border border-[var(--color-border)] text-[var(--color-text-muted)] whitespace-nowrap"
-                          title="Enrolled students lock this level">
-                          <Lock className="w-3 h-3" /> {n} enrolled
-                        </span>
-                      )}
-                      <button className="px-2 py-1 text-xs font-medium rounded-lg border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] transition whitespace-nowrap"
-                        onClick={() => { setOpenSections(o => o === level ? null : level); setNewSection(''); setSectionError('') }} aria-expanded={openSections === level} aria-label={`Sections of ${level}`}>
-                        Sections{sectionsOf(level).length ? ` · ${sectionsOf(level).length}` : ''}
-                      </button>
-                      <button className={iconBtn} disabled={oi === 0} onClick={() => setDraft(d => d.map((g, i) => i === gi ? { ...g, options: moveItem(g.options, oi, oi - 1) } : g))} aria-label={`Move ${level} up`}><ChevronUp className="w-4 h-4" /></button>
-                      <button className={iconBtn} disabled={oi === group.options.length - 1} onClick={() => setDraft(d => d.map((g, i) => i === gi ? { ...g, options: moveItem(g.options, oi, oi + 1) } : g))} aria-label={`Move ${level} down`}><ChevronDown className="w-4 h-4" /></button>
+                      {handle}
+                      <RowTrigger open={open} controls={panelId(level)} onToggle={() => toggleSections(level)} count={sectionsOf(level).length}>
+                        <span className="min-w-0 text-sm text-[var(--color-text-primary)] truncate">{level}</span>
+                        {n > 0 && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border border-[var(--color-border)] text-[var(--color-text-muted)] whitespace-nowrap"
+                            title="Enrolled students lock this level">
+                            <Lock className="w-3 h-3" /> {n} enrolled
+                          </span>
+                        )}
+                      </RowTrigger>
                       <button className="px-2 py-1 text-xs font-medium rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] transition disabled:opacity-30 disabled:cursor-not-allowed"
                         disabled={n > 0} onClick={() => startRename(gi, oi)}>Rename</button>
                       <button className={iconBtn} disabled={n > 0} onClick={() => removeLevel(gi, oi)} aria-label={`Remove ${level}`}><Trash2 className="w-4 h-4" /></button>
                     </>
                   )}
-                  {openSections === level && !editing && (
-                    <SectionNames label={level} names={sectionsOf(level)} newName={newSection} setNewName={setNewSection}
-                      error={sectionError} onAdd={() => addSectionName(level)}
+                </div>
+                <Collapse open={open} id={panelId(level)}>
+                  <div className="px-3 pb-3">
+                    <SectionNames label={level} names={sectionsOf(level)} newName={open ? newSection : ''} setNewName={setNewSection}
+                      error={open ? sectionError : ''} onAdd={() => addSectionName(level)}
                       onChange={(list) => setSectionList(level, list)}
                       onCopyAll={() => setDraftSections(d => ({ ...d, ...Object.fromEntries(group.options.map(o => [o, sectionsOf(level)])) }))}
                       inputCls={inputCls} btnPrimary={btnPrimary} btnOutline={btnOutline} iconBtn={iconBtn}
                       {...capacityProps(level)} />
-                  )}
-                </li>
+                  </div>
+                </Collapse>
+                </>
               )
-            })}
-          </ul>
+            }}
+          />
+          )}
 
           <div className="flex gap-2 mt-3">
             <input value={newLevel[gi] || ''} maxLength={MAX_NAME + 10}
@@ -486,8 +525,9 @@ export default function GradeLevelsTab({
               placeholder="New level, e.g. Grade 13" className={inputCls} aria-label={`Add a level to ${group.label}`} />
             <button onClick={() => addLevel(gi)} className={btnPrimary}><Plus className="w-3.5 h-3.5" /> Add</button>
           </div>
-        </div>
-      ))}
+        </>
+        )}
+      />
 
       {/* Add group */}
       <div className="bg-[var(--color-bg-card)] rounded-2xl shadow-sm border border-[var(--color-border)] p-5">
@@ -529,12 +569,19 @@ export default function GradeLevelsTab({
 
                   {/* Year levels of this program only */}
                   <p className="text-[10px] font-semibold text-[var(--color-text-muted)] uppercase tracking-wider mt-3 mb-1.5">Year levels · {years.length}</p>
-                  <ul className="divide-y divide-[var(--color-border)] border border-[var(--color-border)] rounded-lg overflow-hidden">
-                    {years.map((year, i) => {
+                  <SortableList
+                    items={years} getId={y => y} getLabel={y => `${prog} ${y}`}
+                    onReorder={next => { setYears(prog, next); setRenamingYear(null) }}
+                    className="divide-y divide-[var(--color-border)] border border-[var(--color-border)] rounded-lg"
+                    itemClassName="bg-[var(--color-bg-subtle)] first:rounded-t-lg last:rounded-b-lg"
+                    renderItem={(year, i, { handle }) => {
                       const yn = yearStudents(prog, year)
                       const editing = renamingYear && renamingYear.prog === prog && renamingYear.i === i
+                      const key = `${prog} - ${year}`
+                      const open = openSections === key && !editing
                       return (
-                        <li key={`${year}-${i}`} className="flex flex-wrap items-center gap-2 px-3 py-1.5 bg-[var(--color-bg-subtle)]">
+                        <>
+                        <div className="flex flex-wrap items-center gap-2 px-3 py-1.5">
                           {editing ? (
                             <>
                               <input autoFocus value={renamingYear.text} maxLength={40}
@@ -546,36 +593,35 @@ export default function GradeLevelsTab({
                             </>
                           ) : (
                             <>
-                              <span className="flex-1 min-w-0 text-sm text-[var(--color-text-primary)] truncate">{year}</span>
-                              {yn > 0 && (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border border-[var(--color-border)] text-[var(--color-text-muted)] whitespace-nowrap">
-                                  <Lock className="w-3 h-3" /> {yn} enrolled
-                                </span>
-                              )}
-                              <button className="px-2 py-1 text-xs font-medium rounded-lg border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-card)] transition whitespace-nowrap"
-                                onClick={() => { const k = `${prog} - ${year}`; setOpenSections(o => o === k ? null : k); setNewSection(''); setSectionError('') }}
-                                aria-expanded={openSections === `${prog} - ${year}`} aria-label={`Sections of ${prog} ${year}`}>
-                                Sections{sectionsOf(`${prog} - ${year}`).length ? ` · ${sectionsOf(`${prog} - ${year}`).length}` : ''}
-                              </button>
-                              <button className={iconBtn} disabled={i === 0} onClick={() => setYears(prog, moveItem(years, i, i - 1))} aria-label={`Move ${prog} ${year} up`}><ChevronUp className="w-4 h-4" /></button>
-                              <button className={iconBtn} disabled={i === years.length - 1} onClick={() => setYears(prog, moveItem(years, i, i + 1))} aria-label={`Move ${prog} ${year} down`}><ChevronDown className="w-4 h-4" /></button>
+                              {handle}
+                              <RowTrigger open={open} controls={panelId(key)} onToggle={() => toggleSections(key)} count={sectionsOf(key).length}>
+                                <span className="min-w-0 text-sm text-[var(--color-text-primary)] truncate">{year}</span>
+                                {yn > 0 && (
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border border-[var(--color-border)] text-[var(--color-text-muted)] whitespace-nowrap">
+                                    <Lock className="w-3 h-3" /> {yn} enrolled
+                                  </span>
+                                )}
+                              </RowTrigger>
                               <button className="px-2 py-1 text-xs font-medium rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-card)] transition disabled:opacity-30 disabled:cursor-not-allowed"
                                 disabled={yn > 0} onClick={() => setRenamingYear({ prog, i, text: year })}>Rename</button>
                               <button className={iconBtn} disabled={yn > 0} onClick={() => removeYear(prog, i)} aria-label={`Remove ${prog} ${year}`}><Trash2 className="w-4 h-4" /></button>
                             </>
                           )}
-                          {openSections === `${prog} - ${year}` && !editing && (
-                            <SectionNames label={`${prog} ${year}`} names={sectionsOf(`${prog} - ${year}`)} newName={newSection} setNewName={setNewSection}
-                              error={sectionError} onAdd={() => addSectionName(`${prog} - ${year}`)}
-                              onChange={(list) => setSectionList(`${prog} - ${year}`, list)}
-                              onCopyAll={() => setDraftSections(d => ({ ...d, ...Object.fromEntries(years.map(y => [`${prog} - ${y}`, sectionsOf(`${prog} - ${year}`)])) }))}
+                        </div>
+                        <Collapse open={open} id={panelId(key)}>
+                          <div className="px-3 pb-3">
+                            <SectionNames label={`${prog} ${year}`} names={sectionsOf(key)} newName={open ? newSection : ''} setNewName={setNewSection}
+                              error={open ? sectionError : ''} onAdd={() => addSectionName(key)}
+                              onChange={(list) => setSectionList(key, list)}
+                              onCopyAll={() => setDraftSections(d => ({ ...d, ...Object.fromEntries(years.map(y => [`${prog} - ${y}`, sectionsOf(key)])) }))}
                               inputCls={inputCls} btnPrimary={btnPrimary} btnOutline={btnOutline} iconBtn={iconBtn}
-                              {...capacityProps(`${prog} - ${year}`)} />
-                          )}
-                        </li>
+                              {...capacityProps(key)} />
+                          </div>
+                        </Collapse>
+                        </>
                       )
-                    })}
-                  </ul>
+                    }}
+                  />
                   <div className="flex gap-2 mt-2">
                     <input value={newYear[prog] || ''} maxLength={40}
                       onChange={e => { setNewYear(v => ({ ...v, [prog]: e.target.value })); yearErr(prog, '') }}
