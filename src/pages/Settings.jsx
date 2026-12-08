@@ -1153,6 +1153,10 @@ export default function Settings() {
         programs:    saved.programs    || DEFAULT_WEBSITE_CONTENT.programs,
         requirements: saved.requirements || DEFAULT_WEBSITE_CONTENT.requirements,
         steps: saved.steps || DEFAULT_WEBSITE_CONTENT.steps,
+        // The school's System Colors. Loaded only when saved: unset means "use the defaults", and Save
+        // would otherwise write the defaults over colours the school chose.
+        ...(saved.primaryColor   ? { primaryColor:   saved.primaryColor }   : {}),
+        ...(saved.secondaryColor ? { secondaryColor: saved.secondaryColor } : {}),
         // The website's own colours (Website Colors section); left out until the school picks some
         ...(saved.websiteTheme ? { websiteTheme: saved.websiteTheme } : {}),
       }

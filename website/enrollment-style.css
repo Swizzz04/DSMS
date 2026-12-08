@@ -554,20 +554,20 @@ nav.scrolled {
 
 /* Only show green border on REQUIRED fields that have valid data */
 .floating-input input[required]:valid:not(:placeholder-shown):not(:focus) {
-    border-color: #28a745;
+    border-color: var(--site-valid);
 }
 
 .floating-input input[required]:valid:not(:placeholder-shown):not(:focus) ~ label {
-    color: #28a745;
+    color: var(--site-valid);
 }
 
 /* Show red border only when user leaves invalid required field */
 .floating-input input[required]:invalid:not(:focus):not(:placeholder-shown) {
-    border-color: #dc3545;
+    border-color: var(--site-invalid);
 }
 
 .floating-input input[required]:invalid:not(:focus):not(:placeholder-shown) ~ label {
-    color: #dc3545;
+    color: var(--site-invalid);
 }
 
 /* ✅ OPTIONAL FIELDS (not required) - Never show green/red */
@@ -603,11 +603,11 @@ nav.scrolled {
 
 /* ✅ SELECT elements validation */
 .floating-input select[required]:valid:not(:focus) {
-    border-color: #28a745;
+    border-color: var(--site-valid);
 }
 
 .floating-input select[required]:valid:not(:focus) ~ label {
-    color: #28a745;
+    color: var(--site-valid);
 }
 
 /* Default state for all inputs */

@@ -28,6 +28,10 @@
   --site-tint:          color-mix(in srgb, var(--site-heading) 7%, transparent);
   --site-btn-hover:     color-mix(in srgb, var(--site-btn-bg) 86%, var(--site-btn-text));
 
+  /* Form check colours (enrollment form): fixed, because they mean right and wrong */
+  --site-valid:   #28A745;
+  --site-invalid: #DC3545;
+
   --shadow-sm:  0 2px 12px rgba(0,0,0,.06);
   --shadow-md:  0 8px 32px rgba(0,0,0,.10);
   --shadow-lg:  0 20px 60px rgba(0,0,0,.14);
