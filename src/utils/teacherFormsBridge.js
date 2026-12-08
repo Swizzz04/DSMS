@@ -722,3 +722,28 @@ export async function exportSF10(campusKey, gradeLevel, section, schoolYear) {
 export function hasTemplate(formId, campusKey) {
   return !!getUsableTemplate(formId, campusKey)
 }
+
+// ─────────────────────────────────────────────────────────────────
+// Uploaded form templates and custom form types (Settings -> Form Templates).
+// A row with a campusKey belongs to that campus; one without is shared by every campus.
+// Saves throw if storage is full (templates are uploaded files), like a direct save.
+// ─────────────────────────────────────────────────────────────────
+const CUSTOM_FORM_TYPES_KEY = 'almirene_custom_form_types'
+
+export function getFormTemplates() {
+  const list = load(TEMPLATES_KEY)
+  return Array.isArray(list) ? list : []
+}
+
+export function saveFormTemplates(list) {
+  localStorage.setItem(TEMPLATES_KEY, JSON.stringify(list || []))
+}
+
+export function getCustomFormTypes() {
+  const list = load(CUSTOM_FORM_TYPES_KEY)
+  return Array.isArray(list) ? list : []
+}
+
+export function saveCustomFormTypes(list) {
+  localStorage.setItem(CUSTOM_FORM_TYPES_KEY, JSON.stringify(list || []))
+}
