@@ -31,12 +31,14 @@ export default defineConfig({
     },
   },
   server: {
-    // The public website lives in its own folder (website/) with its own dev server on port 5175.
-    // During development it is opened through this server at http://localhost:5173/site/ so both
-    // share one address and one browser storage (the enrollment form and the public catalog depend
-    // on that until the backend API exists). Start both with: npm run dev:all
+    // The public website (website/, port 5175) and the student portal (../DSSP/portal, port 5174)
+    // each have their own dev server. During development they are opened through this server, at
+    // http://localhost:5173/site/ and http://localhost:5173/portal/ , so all three share one address
+    // and one browser storage (the enrollment form, the public catalog and the portal's logins
+    // depend on that until the backend API exists). Start all three with: npm run dev:all
     proxy: {
-      '/site': { target: 'http://localhost:5175', changeOrigin: false, ws: true },
+      '/site':   { target: 'http://localhost:5175', changeOrigin: false, ws: true },
+      '/portal': { target: 'http://localhost:5174', changeOrigin: false, ws: true },
     },
     // Warm up frequently used files
     warmup: {
