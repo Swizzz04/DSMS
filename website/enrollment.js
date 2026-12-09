@@ -465,7 +465,7 @@ campusSelect.addEventListener('change', function() {
             gradeLevelLabel.style.top = '0';
             gradeLevelLabel.style.left = '0.8rem';
             gradeLevelLabel.style.fontSize = '0.75rem';
-            gradeLevelLabel.style.color = 'var(--primary-red)';
+            gradeLevelLabel.style.color = 'var(--site-heading)';
             gradeLevelLabel.style.fontWeight = '600';
         }
         
@@ -488,7 +488,7 @@ gradeLevelSelect.addEventListener('change', function() {
         label.style.top = '0';
         label.style.left = '0.8rem';
         label.style.fontSize = '0.75rem';
-        label.style.color = 'var(--primary-red)';
+        label.style.color = 'var(--site-heading)';
         label.style.fontWeight = '600';
     }
 });
@@ -525,11 +525,11 @@ gradeLevelSelect.addEventListener('change', function() {
        	 if (this.checked) {
             middleNameInput.value = 'N/A';
             middleNameInput.disabled = true;
-            middleNameInput.style.backgroundColor = 'var(--off-white)';
+            middleNameInput.style.backgroundColor = 'var(--site-alt-bg)';
        	 } else {
             middleNameInput.value = '';
             middleNameInput.disabled = false;
-            middleNameInput.style.backgroundColor = 'var(--white)';
+            middleNameInput.style.backgroundColor = 'var(--site-card-bg)';
        	 }
     	});
 	}

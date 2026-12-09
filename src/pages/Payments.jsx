@@ -17,6 +17,7 @@ import { SortTh, Pager, useTablePaging } from '../components/DataTable'
 import SchoolLogo from '../components/SchoolLogo'
 import DatePicker from '../components/DatePicker'
 import { printReceiptHtml } from '../utils/printReceipt'
+import { escapeHtml } from '../utils/escapeHtml'
 import { resolveBrandColors } from '../utils/themeInitializer'
 import { printPaletteCss } from '../utils/printPalette'
 import { getSubmissionDueDate, getPaymentStatus, getExtensionPolicy, shiftDays, daysPast, toYMD, todayYMD, getCampusScope } from '../config/appConfig'
@@ -1045,21 +1046,24 @@ function SOATab({ payments, cashierName, schoolYear, campusName, exportToExcel, 
     const hist  = p.paymentHistory || []
     const { name: schoolName, primaryColor, secondaryColor } = getSchoolBrand()
     let runningBalance = p.totalFee
+    // Every saved value is escaped: names and notes can come from the public enrollment form,
+    // and this window shares the admin's address, so unescaped text could run as code.
+    const e = escapeHtml
     const rows = hist.map(h => {
       runningBalance -= (h.amount||0)
       return `<tr>
-        <td>${h.orNumber||'—'}</td>
+        <td>${e(h.orNumber||'—')}</td>
         <td>${h.date ? new Date(h.date).toLocaleDateString('en-PH',{month:'short',day:'numeric',year:'numeric'}) : '—'}</td>
-        <td>${h.method||'—'}</td>
-        <td>${(h.paymentFor||['tuition']).map(k=>FEE_LABELS[k]||k).join(', ')}</td>
-        <td>${h.notes||'—'}</td>
+        <td>${e(h.method||'—')}</td>
+        <td>${e((h.paymentFor||['tuition']).map(k=>FEE_LABELS[k]||k).join(', '))}</td>
+        <td>${e(h.notes||'—')}</td>
         <td style="text-align:right">${php(h.amount)}</td>
         <td style="text-align:right;color:${runningBalance<=0?'var(--p-paid-text)':'var(--p-due-text)'}">${php(Math.max(0,runningBalance))}</td>
       </tr>`
     }).join('')
 
     const win = window.open('','_blank','width=900,height=700')
-    win.document.write(`<!DOCTYPE html><html><head><title>SOA — ${p.studentName}</title>
+    win.document.write(`<!DOCTYPE html><html><head><title>SOA — ${e(p.studentName)}</title>
     <style>
       ${printPaletteCss(primaryColor, secondaryColor)}
       * { font-family: Arial, sans-serif; margin: 0; padding: 0; box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -1090,17 +1094,17 @@ function SOATab({ payments, cashierName, schoolYear, campusName, exportToExcel, 
       @media print { body { padding: 16px; } }
     </style></head><body>
     <div class="header">
-      <div class="school-name">${schoolName}</div>
+      <div class="school-name">${e(schoolName)}</div>
       <div class="soa-title">Statement of Account</div>
-      <div style="font-size:12px;color:var(--p-muted)">School Year ${schoolYear} · ${campusName}</div>
+      <div style="font-size:12px;color:var(--p-muted)">School Year ${e(schoolYear)} · ${e(campusName)}</div>
     </div>
 
     <div class="info-grid">
-      <div class="info-row"><span class="info-label">Student Name:</span><span class="info-value">${p.studentName}</span></div>
-      <div class="info-row"><span class="info-label">Reference #:</span><span class="info-value" style="color:var(--p-brand)">${p.studentId}</span></div>
-      <div class="info-row"><span class="info-label">Grade/Program:</span><span class="info-value">${p.gradeLevel}</span></div>
-      <div class="info-row"><span class="info-label">Student Type:</span><span class="info-value">${p.studentType||'—'}</span></div>
-      ${p.semester ? `<div class="info-row"><span class="info-label">Semester:</span><span class="info-value">${p.semester}</span></div>` : ''}
+      <div class="info-row"><span class="info-label">Student Name:</span><span class="info-value">${e(p.studentName)}</span></div>
+      <div class="info-row"><span class="info-label">Reference #:</span><span class="info-value" style="color:var(--p-brand)">${e(p.studentId)}</span></div>
+      <div class="info-row"><span class="info-label">Grade/Program:</span><span class="info-value">${e(p.gradeLevel)}</span></div>
+      <div class="info-row"><span class="info-label">Student Type:</span><span class="info-value">${e(p.studentType||'—')}</span></div>
+      ${p.semester ? `<div class="info-row"><span class="info-label">Semester:</span><span class="info-value">${e(p.semester)}</span></div>` : ''}
       <div class="info-row"><span class="info-label">Date Generated:</span><span class="info-value">${new Date().toLocaleDateString('en-PH',{month:'long',day:'numeric',year:'numeric'})}</span></div>
     </div>
 
@@ -1127,7 +1131,7 @@ function SOATab({ payments, cashierName, schoolYear, campusName, exportToExcel, 
     </div>
 
     <div class="footer">
-      <div class="sig-line"><div class="line"></div><div>${cashierName||'Accounting Officer'}</div><div>Accounting / Cashier</div></div>
+      <div class="sig-line"><div class="line"></div><div>${e(cashierName||'Accounting Officer')}</div><div>Accounting / Cashier</div></div>
       <div style="text-align:right;font-size:10px;color:var(--p-faint)">This SOA is computer-generated.<br/>For concerns, contact the Accounting Office.</div>
     </div>
 
