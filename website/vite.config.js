@@ -41,5 +41,8 @@ export default defineConfig({
   base: '/site/',
   appType: 'mpa',                       // separate pages, no single-page fallback
   server: { port: SITE_PORT, strictPort: true },
+  // The website is plain CSS. An empty PostCSS setup stops Vite from picking up the admin's Tailwind
+  // setup in the DSMS folder above (which only printed a 'content option is missing' warning).
+  css: { postcss: {} },
   plugins: [sendDirectVisitsToAdminPort()],
 })
