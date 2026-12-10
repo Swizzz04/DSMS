@@ -7,9 +7,9 @@ import { GRADING_PERIODS } from '../engines/gradingEngine'
 import { readCampusSchoolYears, getCurrentSchoolYear } from '../config/appConfig'
 import { DEFAULT_SF_MAPPINGS, SF_TEMPLATE_FILLABLE } from '../config/sfTemplateMappings'
 import { fillTemplateWorkbook, downloadWorkbook } from './sfTemplateFill'
+import { getSectionRoster, studentRecordFor, IN_CLASS_STATUSES } from './rosterBridge'
 
 const SUBMISSIONS_KEY = 'almirene_submissions'
-const STUDENTS_KEY    = 'almirene_students'
 const GRADES_KEY      = 'almirene_grades'
 const ATTEND_KEY      = 'almirene_attendance'
 const LOADS_KEY       = 'almirene_subject_loads'
@@ -127,48 +127,43 @@ export function normaliseStudent(s) {
 // ─────────────────────────────────────────────────────────────────
 // DATA FUNCTIONS
 // ─────────────────────────────────────────────────────────────────
+/**
+ * The learners of a section, from the one shared roster (rosterBridge.js: enrollment records, the
+ * same data the Students page assigns). A learner's students-list record only fills in details
+ * the enrollment lacks. `campusKey` is the campus name or key, as the callers pass it.
+ */
 export function getSectionStudents(campusKey, gradeLevel, section, schoolYear) {
-  const students = load(STUDENTS_KEY) || []
-  const fromStudents = students.filter(s =>
-    (!campusKey  || s.campusName === campusKey || s.campusKey === campusKey) &&
-    (!gradeLevel || s.academic?.gradeLevel === gradeLevel || s.gradeLevel === gradeLevel) &&
-    (!section    || s.academic?.section === section || s.section === section) &&
-    (!schoolYear || s.schoolYear === schoolYear)
-  )
-  if (fromStudents.length) return fromStudents.map(normaliseStudent)
-
-  const subs = load(SUBMISSIONS_KEY) || []
-  return subs
-    .filter(s =>
-      ['officially_enrolled','temporarily_enrolled','approved','for_payment'].includes(s.status) &&
-      (!campusKey  || s.campusName === campusKey || s.enrollment?.campus === campusKey) &&
-      (!gradeLevel || s.enrollment?.gradeLevel === gradeLevel || s.gradeLevel === gradeLevel) &&
-      (!section    || s.enrollment?.section === section || s.section === section) &&
-      (!schoolYear || s.enrollment?.schoolYear === schoolYear)
-    )
-    .map(normaliseStudent)
+  return getSectionRoster({ campus: campusKey, gradeLevel, section, schoolYear }).map(sub => {
+    const fromEnrollment = normaliseStudent(sub)
+    const record = studentRecordFor(sub)
+    if (!record) return fromEnrollment
+    const fromList = normaliseStudent(record)
+    // keep the enrollment's values; fill only the blanks (never the section or grade)
+    const filled = { ...fromEnrollment }
+    for (const [k, v] of Object.entries(fromList)) {
+      if (k === 'section' || k === 'gradeLevel' || k === 'id') continue
+      if ((filled[k] === '' || filled[k] == null) && v) filled[k] = v
+    }
+    return filled
+  })
 }
 
+/** The sections that have learners, from enrollment records (the roster's source). */
 export function getAvailableSections(campusKey, schoolYear) {
-  const subs     = load(SUBMISSIONS_KEY) || []
-  const students = load(STUDENTS_KEY) || []
-  const all = [
-    ...subs.filter(s =>
-      ['officially_enrolled','temporarily_enrolled','approved','for_payment'].includes(s.status) &&
-      (!campusKey  || s.campusName === campusKey || s.enrollment?.campus === campusKey) &&
-      (!schoolYear || s.enrollment?.schoolYear === schoolYear)
-    ).map(s => ({ gradeLevel: s.enrollment?.gradeLevel || s.gradeLevel || '', section: s.enrollment?.section || s.section || '' })),
-    ...students.filter(s =>
-      (!campusKey  || s.campusName === campusKey) &&
-      (!schoolYear || s.schoolYear === schoolYear)
-    ).map(s => ({ gradeLevel: s.academic?.gradeLevel || s.gradeLevel || '', section: s.academic?.section || s.section || '' }))
-  ]
+  const subs = load(SUBMISSIONS_KEY) || []
   const map = new Map()
-  all.forEach(({ gradeLevel, section }) => {
+  subs.filter(s =>
+    IN_CLASS_STATUSES.includes(s.status) &&
+    (!campusKey  || s.campusName === campusKey || s.enrollment?.campus === campusKey || s.campusKey === campusKey) &&
+    (!schoolYear || s.enrollment?.schoolYear === schoolYear)
+  ).forEach(s => {
+    const gradeLevel = s.enrollment?.gradeLevel || s.gradeLevel || ''
+    const section = s.enrollment?.section || s.section || ''
+    if (!gradeLevel || !section) return                     // a learner with no section is in no class yet
     const key = `${gradeLevel}||${section}`
     if (!map.has(key)) map.set(key, { gradeLevel, section })
   })
-  return Array.from(map.values()).sort((a,b) =>
+  return Array.from(map.values()).sort((a, b) =>
     a.gradeLevel.localeCompare(b.gradeLevel) || a.section.localeCompare(b.section)
   )
 }

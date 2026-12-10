@@ -242,7 +242,7 @@ function PreviewTable({ formId, data }) {
 // ── Main page ──────────────────────────────────────────────────────
 export default function TeacherForms() {
   const { user }                       = useAuth()
-  const { campuses, currentSchoolYear, getSchoolYearsForCampusName } = useAppConfig()
+  const { campuses, currentSchoolYear, getSchoolYearsForCampusName, isBasicGrade } = useAppConfig()
   const { toasts, addToast, removeToast } = useToast()
 
   const [loading,    setLoading]    = useState(true)
@@ -274,7 +274,10 @@ export default function TeacherForms() {
   const [sections, setSections] = useState([])
   useEffect(() => {
     if (!userCampus) { setSections([]); setSelectedGrade(''); setSelectedSection(''); return }
+    // SF1–SF10 are DepEd forms: Basic Ed sections only. College classes stay in e-Class Record;
+    // CHED forms belong to custom forms marked for college.
     const teacherSections = getTeacherSections(userCampus, selectedSY, user?.id || user?.email)
+      .filter(s => isBasicGrade(s.gradeLevel))
     setSections(teacherSections)
     // Auto-select first section if only one
     if (teacherSections.length === 1) {
@@ -284,7 +287,7 @@ export default function TeacherForms() {
       setSelectedGrade('')
       setSelectedSection('')
     }
-  }, [userCampus, selectedSY, user?.id, user?.email])
+  }, [userCampus, selectedSY, user?.id, user?.email, isBasicGrade])
 
   // Unique grade levels from teacher's sections only
   const gradeLevels = useMemo(() => {
