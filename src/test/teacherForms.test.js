@@ -62,3 +62,23 @@ describe('SF1 end to end', () => {
     expect(sf1.students[0].age).not.toBe('')
   })
 })
+
+describe('SF9 wording follows the school year setting', () => {
+  it('says term grades for a three-term year and quarterly grades otherwise', async () => {
+    const { FORM_TYPES, describeForm, getPeriodTypeForSchoolYear } = await import('../utils/teacherFormsBridge')
+    const sf9 = FORM_TYPES.find(f => f.id === 'sf9')
+    expect(describeForm(sf9, 'trimester')).toMatch(/term grades/)
+    expect(describeForm(sf9, 'quarterly')).toMatch(/quarterly grades/)
+    // forms without period wording keep their description
+    const sf1 = FORM_TYPES.find(f => f.id === 'sf1')
+    expect(describeForm(sf1, 'trimester')).toBe(sf1.description)
+
+    localStorage.setItem('almirene_app_config', JSON.stringify({
+      schoolYears: [{ year: '2026-2027', gradingPeriodType: 'trimester' }, { year: '2025-2026', gradingPeriodType: 'quarterly' }],
+    }))
+    expect(getPeriodTypeForSchoolYear('2026-2027', '')).toBe('trimester')
+    expect(getPeriodTypeForSchoolYear('2025-2026', '')).toBe('quarterly')
+    expect(getPeriodTypeForSchoolYear('1999-2000', '')).toBe('quarterly')   // unknown year: quarterly
+    localStorage.removeItem('almirene_app_config')
+  })
+})

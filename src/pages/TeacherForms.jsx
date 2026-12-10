@@ -25,7 +25,7 @@ import {
   getSectionStudents, getTeacherSections,
   buildSF1Data, buildSF2Data, buildSF5Data, buildSF8Data, buildSF9Data, buildSF10Data,
   exportSF1, exportSF2, exportSF5, exportSF8, exportSF9, exportSF10,
-  hasTemplate,
+  hasTemplate, getPeriodTypeForSchoolYear, describeForm,
 } from '../utils/teacherFormsBridge'
 
 // ── Icon map ───────────────────────────────────────────────────────
@@ -251,6 +251,8 @@ export default function TeacherForms() {
   // Filters — campus comes from user header, no manual override needed
   const userCampus = user?.campus || campuses?.[0]?.name || ''
   const [selectedSY,      setSelectedSY]      = useState(currentSchoolYear || '2025-2026')
+  // Quarterly or three terms, as set for the selected school year (SF9's wording follows it)
+  const periodType = useMemo(() => getPeriodTypeForSchoolYear(selectedSY, userCampus), [selectedSY, userCampus])
   const [selectedGrade,   setSelectedGrade]   = useState('')
   const [selectedSection, setSelectedSection] = useState('')
   const [selectedMonth,   setSelectedMonth]   = useState(MONTHS[0])
@@ -424,7 +426,7 @@ export default function TeacherForms() {
                     </div>
                     <div>
                       <h3 className="text-sm font-bold text-[var(--color-text-primary)]">{form.label}</h3>
-                      <p className="text-xs text-[var(--color-text-muted)] mt-0.5 leading-snug">{form.description}</p>
+                      <p className="text-xs text-[var(--color-text-muted)] mt-0.5 leading-snug">{describeForm(form, periodType)}</p>
                     </div>
                   </div>
                 </div>
