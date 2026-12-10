@@ -3,7 +3,7 @@
  * ─────────────────────────────────────────────────────────────────
  * Complete grading computation engine for Basic Education.
  * Follows DepEd grading standards with configurable periods
- * (Quarterly Q1-Q4 or Trimester T1-T3).
+ * (Quarterly Q1-Q4 or three terms T1-T3, DepEd Order No. 009, s. 2026).
  *
  * Steps (from DepEd reference):
  *   1. Teacher enters raw scores per component (WW, PT, QA)
@@ -824,10 +824,11 @@ export const GRADING_PERIODS = {
     { id: 'Q3', label: '3rd Quarter' },
     { id: 'Q4', label: '4th Quarter' },
   ],
+  // Stored as 'trimester'; DepEd's forms call the periods terms (DepEd Order No. 009, s. 2026)
   trimester: [
-    { id: 'T1', label: '1st Trimester' },
-    { id: 'T2', label: '2nd Trimester' },
-    { id: 'T3', label: '3rd Trimester' },
+    { id: 'T1', label: '1st Term' },
+    { id: 'T2', label: '2nd Term' },
+    { id: 'T3', label: '3rd Term' },
   ],
 }
 

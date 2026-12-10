@@ -5,6 +5,8 @@
 
 import { GRADING_PERIODS } from '../engines/gradingEngine'
 import { readCampusSchoolYears, getCurrentSchoolYear } from '../config/appConfig'
+import { DEFAULT_SF_MAPPINGS, SF_TEMPLATE_FILLABLE } from '../config/sfTemplateMappings'
+import { fillTemplateWorkbook, downloadWorkbook } from './sfTemplateFill'
 
 const SUBMISSIONS_KEY = 'almirene_submissions'
 const STUDENTS_KEY    = 'almirene_students'
@@ -550,27 +552,49 @@ function buildSF10Sheet(data) {
 }
 
 // ─────────────────────────────────────────────────────────────────
-// TEMPLATE FILL
+// TEMPLATE FILL (the school's own Excel template, filled by sfTemplateFill.js with ExcelJS)
 // ─────────────────────────────────────────────────────────────────
-async function fillTemplate(XLSX, templateBase64, formId, data) {
-  const binary = atob(templateBase64.split(',').pop())
-  const bytes  = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
-  const wb = XLSX.read(bytes, { type: 'array', cellStyles: true })
-  const ws = wb.Sheets[wb.SheetNames[0]]
-  const safe = (cell, val) => { if (!ws[cell]) ws[cell] = {}; ws[cell].v = val; ws[cell].t = typeof val === 'number' ? 'n' : 's' }
-  const { header, students } = data
-  if (formId === 'sf2') {
-    safe('H1', header.schoolId); safe('S1', header.schoolYear); safe('AK1', header.month)
-    safe('A2', header.schoolName); safe('S2', header.gradeLevel); safe('AE2', header.section)
-    students.forEach((s, i) => { const r = i + 9; safe(`B${r}`, s.name); safe(`AD${r}`, s.totalAbsent || 0); safe(`AE${r}`, s.totalTardy || 0) })
+const byName = (a, b) => String(a.name).localeCompare(String(b.name))
+
+/**
+ * Split learners into the boys' and girls' lists the DepEd forms use, each alphabetical.
+ * Learners with no sex recorded fit neither list; they are counted so the teacher is told.
+ */
+function splitBySex(students, toRow) {
+  const male = [], female = []
+  let unplaced = 0
+  for (const s of [...students].sort(byName)) {
+    if (s.sex === 'M') male.push(toRow(s))
+    else if (s.sex === 'F') female.push(toRow(s))
+    else unplaced++
   }
-  if (formId === 'sf5') {
-    safe('A2', header.schoolId); safe('F2', header.schoolYear); safe('A3', header.schoolName)
-    safe('J3', header.gradeLevel); safe('M3', header.section)
-    students.forEach((s, i) => { const r = i + 8; safe(`A${r}`, s.lrn); safe(`B${r}`, s.name); safe(`G${r}`, s.gwa ?? ''); safe(`H${r}`, s.action); safe(`I${r}`, s.failedAreas || '') })
-  }
-  return wb
+  return { lists: { male, female }, unplaced }
+}
+
+// Each form's data in the shape its mapping expects: { cells, lists }
+const TEMPLATE_DATA = {
+  sf2: (data) => {
+    const { lists, unplaced } = splitBySex(data.students, s => ({ name: s.name, totalAbsent: s.totalAbsent || 0, totalTardy: s.totalTardy || 0 }))
+    return { cells: { ...data.header }, lists, unplaced }
+  },
+  sf5: (data) => {
+    const { lists, unplaced } = splitBySex(data.students, s => ({ lrn: s.lrn, name: s.name, gwa: s.gwa ?? '', action: s.action, failedAreas: s.failedAreas }))
+    return { cells: { ...data.header }, lists, unplaced }
+  },
+}
+
+/**
+ * Fill the campus's uploaded template for a form and download it. Uses the mapping saved with the
+ * template, or the ready-made one for the DepEd layout. Returns a note for the teacher, or ''.
+ */
+async function exportFromTemplate(formId, tmpl, data, fileName) {
+  const mapping = tmpl.mapping || DEFAULT_SF_MAPPINGS[formId]
+  const filled  = TEMPLATE_DATA[formId](data)
+  const { workbook } = await fillTemplateWorkbook(tmpl.fileData, mapping, filled)
+  await downloadWorkbook(workbook, fileName)
+  return filled.unplaced
+    ? `${filled.unplaced} learner${filled.unplaced === 1 ? ' has' : 's have'} no sex recorded, so ${filled.unplaced === 1 ? 'is' : 'are'} not on the form.`
+    : ''
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -587,9 +611,9 @@ function getFormTemplate(formType, campusKey) {
 }
 
 
-// Only these forms have their cells filled into an uploaded template (see fillTemplate). For the
-// others the generated sheet is exported, so an uploaded file is never sent out empty.
-const TEMPLATE_FILLABLE = new Set(['sf2', 'sf5'])
+// Only these forms have their uploaded template filled (see exportFromTemplate). For the others the
+// generated sheet is exported, so an uploaded file is never sent out empty.
+const TEMPLATE_FILLABLE = new Set(SF_TEMPLATE_FILLABLE)
 
 // The campus's template for a form, or null. Settings saves the uploaded file as `fileData`;
 // older uploads used `data`, so both are read.
@@ -666,37 +690,38 @@ function buildSF1Sheet(data) {
 export async function exportSF1(campusKey, gradeLevel, section, schoolYear) {
   const XLSX = (await import('xlsx')).default || (await import('xlsx'))
   const data = buildSF1Data(campusKey, gradeLevel, section, schoolYear)
-  const tmpl = getUsableTemplate('sf1', campusKey)
-  const wb   = tmpl?.fileData
-    ? await fillTemplate(XLSX, tmpl.fileData, 'sf1', data)
-    : (() => { const w = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(w, buildSF1Sheet(data), 'SF1'); return w })()
+  const wb   = (() => { const w = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(w, buildSF1Sheet(data), 'SF1'); return w })()
   XLSX.writeFile(wb, `SF1_${(gradeLevel||'').replace(/\W/g,'_')}_${(section||'').replace(/\W/g,'_')}_${schoolYear}.xlsx`)
   return data.students.length
 }
 
+// SF2 and SF5 return { count, note }: the note tells the teacher about learners left off the form.
 export async function exportSF2(campusKey, gradeLevel, section, schoolYear, monthName) {
-  const XLSX = (await import('xlsx')).default || (await import('xlsx'))
   const data = buildSF2Data(campusKey, gradeLevel, section, schoolYear, monthName)
+  const fileName = `SF2_${(gradeLevel||'').replace(/\W/g,'_')}_${(section||'').replace(/\W/g,'_')}_${monthName}_${schoolYear}.xlsx`
   const tmpl = getUsableTemplate('sf2', campusKey)
-  const wb   = tmpl?.fileData ? await fillTemplate(XLSX, tmpl.fileData, 'sf2', data) : (() => { const w = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(w, buildSF2Sheet(data), 'SF2'); return w })()
-  XLSX.writeFile(wb, `SF2_${(gradeLevel||'').replace(/\W/g,'_')}_${(section||'').replace(/\W/g,'_')}_${monthName}_${schoolYear}.xlsx`)
-  return data.students.length
+  if (tmpl) return { count: data.students.length, note: await exportFromTemplate('sf2', tmpl, data, fileName) }
+  const XLSX = (await import('xlsx')).default || (await import('xlsx'))
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, buildSF2Sheet(data), 'SF2')
+  XLSX.writeFile(wb, fileName)
+  return { count: data.students.length, note: '' }
 }
 
 export async function exportSF5(campusKey, gradeLevel, section, schoolYear) {
-  const XLSX = (await import('xlsx')).default || (await import('xlsx'))
   const data = buildSF5Data(campusKey, gradeLevel, section, schoolYear)
+  const fileName = `SF5_${(gradeLevel||'').replace(/\W/g,'_')}_${(section||'').replace(/\W/g,'_')}_${schoolYear}.xlsx`
   const tmpl = getUsableTemplate('sf5', campusKey)
-  const wb   = tmpl?.fileData ? await fillTemplate(XLSX, tmpl.fileData, 'sf5', data) : (() => { const w = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(w, buildSF5Sheet(data), 'SF5'); return w })()
-  XLSX.writeFile(wb, `SF5_${(gradeLevel||'').replace(/\W/g,'_')}_${(section||'').replace(/\W/g,'_')}_${schoolYear}.xlsx`)
-  return data.students.length
+  if (tmpl) return { count: data.students.length, note: await exportFromTemplate('sf5', tmpl, data, fileName) }
+  const XLSX = (await import('xlsx')).default || (await import('xlsx'))
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, buildSF5Sheet(data), 'SF5')
+  XLSX.writeFile(wb, fileName)
+  return { count: data.students.length, note: '' }
 }
 
 export async function exportSF8(campusKey, gradeLevel, section, schoolYear) {
   const XLSX = (await import('xlsx')).default || (await import('xlsx'))
   const data = buildSF8Data(campusKey, gradeLevel, section, schoolYear)
-  const tmpl = getUsableTemplate('sf8', campusKey)
-  const wb   = tmpl?.fileData ? await fillTemplate(XLSX, tmpl.fileData, 'sf8', data) : (() => { const w = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(w, buildSF8Sheet(data), 'SF8'); return w })()
+  const wb   = (() => { const w = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(w, buildSF8Sheet(data), 'SF8'); return w })()
   XLSX.writeFile(wb, `SF8_${(gradeLevel||'').replace(/\W/g,'_')}_${(section||'').replace(/\W/g,'_')}_${schoolYear}.xlsx`)
   return data.students.length
 }
@@ -704,8 +729,7 @@ export async function exportSF8(campusKey, gradeLevel, section, schoolYear) {
 export async function exportSF9(campusKey, gradeLevel, section, schoolYear) {
   const XLSX = (await import('xlsx')).default || (await import('xlsx'))
   const data = buildSF9Data(campusKey, gradeLevel, section, schoolYear)
-  const tmpl = getUsableTemplate('sf9', campusKey)
-  const wb   = tmpl?.fileData ? await fillTemplate(XLSX, tmpl.fileData, 'sf9', data) : (() => { const w = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(w, buildSF9Sheet(data), 'SF9'); return w })()
+  const wb   = (() => { const w = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(w, buildSF9Sheet(data), 'SF9'); return w })()
   XLSX.writeFile(wb, `SF9_${(gradeLevel||'').replace(/\W/g,'_')}_${(section||'').replace(/\W/g,'_')}_${schoolYear}.xlsx`)
   return data.students.length
 }
@@ -713,8 +737,7 @@ export async function exportSF9(campusKey, gradeLevel, section, schoolYear) {
 export async function exportSF10(campusKey, gradeLevel, section, schoolYear) {
   const XLSX = (await import('xlsx')).default || (await import('xlsx'))
   const data = buildSF10Data(campusKey, gradeLevel, section, schoolYear)
-  const tmpl = getUsableTemplate('sf10', campusKey)
-  const wb   = tmpl?.fileData ? await fillTemplate(XLSX, tmpl.fileData, 'sf10', data) : (() => { const w = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(w, buildSF10Sheet(data), 'SF10'); return w })()
+  const wb   = (() => { const w = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(w, buildSF10Sheet(data), 'SF10'); return w })()
   XLSX.writeFile(wb, `SF10_${(gradeLevel||'').replace(/\W/g,'_')}_${(section||'').replace(/\W/g,'_')}_${schoolYear}.xlsx`)
   return data.students.length
 }

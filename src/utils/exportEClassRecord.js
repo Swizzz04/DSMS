@@ -110,7 +110,7 @@ export async function exportEClassRecord(params) {
       acts[c.key].forEach(a => h.push(a.name))
       h.push('TOTAL', 'PS', 'WS')
     })
-    h.push('Initial Grade', (periodType === 'trimester' ? 'Trimester' : 'Quarterly') + ' Grade (' + period.label.split(' ')[0] + ')', 'Adjusted Grades', 'MARK')
+    h.push('Initial Grade', (periodType === 'trimester' ? 'Term' : 'Quarterly') + ' Grade (' + period.label.split(' ')[0] + ')', 'Adjusted Grades', 'MARK')
     for (let p = pIdx - 1; p >= 0; p--) h.push(periods[p].label)
     rows.push(h)
 

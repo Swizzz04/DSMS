@@ -311,14 +311,18 @@ export default function TeacherForms() {
     const gradeLevel = selectedGrade
     const section    = selectedSection
     try {
-      let count
-      if (formId === 'sf1')  count = await exportSF1(campusKey, gradeLevel, section, selectedSY)
-      if (formId === 'sf2')  count = await exportSF2(campusKey, gradeLevel, section, selectedSY, selectedMonth)
-      if (formId === 'sf5')  count = await exportSF5(campusKey, gradeLevel, section, selectedSY)
-      if (formId === 'sf8')  count = await exportSF8(campusKey, gradeLevel, section, selectedSY)
-      if (formId === 'sf9')  count = await exportSF9(campusKey, gradeLevel, section, selectedSY)
-      if (formId === 'sf10') count = await exportSF10(campusKey, gradeLevel, section, selectedSY)
+      let result
+      if (formId === 'sf1')  result = await exportSF1(campusKey, gradeLevel, section, selectedSY)
+      if (formId === 'sf2')  result = await exportSF2(campusKey, gradeLevel, section, selectedSY, selectedMonth)
+      if (formId === 'sf5')  result = await exportSF5(campusKey, gradeLevel, section, selectedSY)
+      if (formId === 'sf8')  result = await exportSF8(campusKey, gradeLevel, section, selectedSY)
+      if (formId === 'sf9')  result = await exportSF9(campusKey, gradeLevel, section, selectedSY)
+      if (formId === 'sf10') result = await exportSF10(campusKey, gradeLevel, section, selectedSY)
+      // SF2/SF5 return { count, note } (the note names learners left off the form); the others a count
+      const count = typeof result === 'object' ? result.count : result
+      const note  = typeof result === 'object' ? result.note  : ''
       addToast(`${FORM_TYPES.find(f => f.id === formId)?.label} exported — ${count} student${count !== 1 ? 's' : ''}.`, 'success')
+      if (note) addToast(note, 'warning')
     } catch (err) {
       addToast(`Export failed: ${err.message}`, 'error')
     } finally {

@@ -1,0 +1,252 @@
+// sfTemplateFill.js — ALMIRENE DX
+// Fills a school's own Excel template for a School Form (SF2, SF5, SF9 …) from a mapping, keeping the
+// template's formatting: borders, fonts, shading, merged cells, column widths, page setup and pictures.
+// (ExcelJS keeps those; the old SheetJS export dropped them. Drawn shapes such as arrows are not kept.)
+//
+// A mapping says where each value goes:
+//   {
+//     sheet: 'Sheet1',                                   // optional; the first visible sheet otherwise
+//     cells: { schoolId: 'C6', schoolYear: 'I6', … },    // one value per cell (the top-left cell of a merged box)
+//     lists: [                                           // learner lists, e.g. boys and girls on SF2/SF5
+//       { key: 'male', startRow: 13, endRow: 33, columns: { name: 'B', totalAbsent: 'AC' } },
+//     ],
+//     grid:  { rows: { Filipino: 32, … }, columns: { t1: 'F', t2: 'G', t3: 'H', final: 'I' } },  // SF9 grades
+//   }
+// and the data has the same shape: { cells: {…}, lists: { male: [ {name, …} ] }, grid: { Filipino: { t1: 85 } } }.
+//
+// When a list has more learners than the template's rows, rows are added inside the list, styled like
+// its rows, so everyone fits and everything below moves down. One sheet can also be copied once per
+// learner (SF9 report cards). Plain .js so it can be unit-tested; ExcelJS is passed in or loaded on demand.
+
+/** The only template format this accepts. */
+export const SF_TEMPLATE_EXTENSION = '.xlsx'
+
+/** Why an uploaded file can't be used as a template, or null when it can. */
+export function templateFileProblem(file) {
+  const name = String(file?.name || '').toLowerCase()
+  if (name.endsWith('.xls')) {
+    return 'This is the old Excel format (.xls). Open it in Excel, choose File → Save As → Excel Workbook (.xlsx), then upload that file.'
+  }
+  if (!name.endsWith('.xlsx')) return 'Upload an Excel workbook (.xlsx).'
+  return null
+}
+
+/** ExcelJS, loaded only when a form is exported (it is a large library). */
+export async function loadExcelJS() {
+  const m = await import('exceljs')
+  return m.default || m
+}
+
+/** 'data:…;base64,AAAA' (or plain base64) → bytes */
+export function base64ToBytes(data) {
+  const b64 = String(data || '').split(',').pop()
+  const binary = atob(b64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
+// ── Cell addresses ───────────────────────────────────────────────────────────
+
+/** 'A' → 1, 'AC' → 29 */
+export function colToNumber(col) {
+  let n = 0
+  for (const ch of String(col).toUpperCase()) n = n * 26 + (ch.charCodeAt(0) - 64)
+  return n
+}
+
+/** 'AC13' → { col: 29, row: 13 }; null if it isn't a cell address */
+export function parseAddress(address) {
+  const m = /^([A-Za-z]{1,3})(\d{1,7})$/.exec(String(address || '').trim())
+  return m ? { col: colToNumber(m[1]), row: Number(m[2]) } : null
+}
+
+/** The sheet the mapping names, or the first visible sheet. */
+export function pickSheet(wb, name) {
+  return (name && wb.getWorksheet(name)) || wb.worksheets.find(ws => ws.state !== 'hidden' && ws.state !== 'veryHidden') || wb.worksheets[0]
+}
+
+/** Write one value, keeping the cell's style. Writing into a merged box writes into its top-left cell. */
+export function writeCell(ws, row, col, value) {
+  if (value === undefined) return
+  let cell = ws.getCell(row, col)
+  if (cell.isMerged && cell.master && cell.master !== cell) cell = cell.master
+  cell.value = value === null || value === '' ? null : value
+}
+
+/** Fill the single-value cells: { field: 'C6' } with { field: value }. */
+export function fillCells(ws, cellMap = {}, values = {}) {
+  for (const [field, address] of Object.entries(cellMap)) {
+    const at = parseAddress(address)
+    if (at && field in values) writeCell(ws, at.row, at.col, values[field])
+  }
+}
+
+// ── Adding rows ──────────────────────────────────────────────────────────────
+
+/**
+ * Add `count` rows inside a list whose last row is `lastRow`. The new rows copy the row above the last
+ * one (a middle row), so the list's last row keeps its closing border. Everything below moves down.
+ * ExcelJS copies the cells and styles; the row's merged boxes (name B:C, remarks AE:AJ …) are re-made here.
+ * `listCols` = [first, last] column of the list: text outside it is not copied, because other tables
+ * can share the list's rows (SF5's summary table) and their labels must not repeat.
+ */
+export function insertRowsInList(ws, startRow, lastRow, count, listCols = null) {
+  if (count <= 0) return 0
+  const src = lastRow > startRow ? lastRow - 1 : lastRow
+  const rowMerges = Object.values(ws._merges).map(m => m.model).filter(m => m.top === src && m.bottom === src)
+  ws.duplicateRow(src, count, true)
+  for (let i = 1; i <= count; i++) {
+    for (const m of rowMerges) {
+      const master = ws.getCell(src + i, m.left)
+      // mark the box's other cells as merged into the first one; `true` keeps each cell's own borders
+      for (let c = m.left + 1; c <= m.right; c++) ws.getCell(src + i, c).merge(master, true)
+    }
+    if (listCols) {
+      ws.getRow(src + i).eachCell({ includeEmpty: false }, cell => {
+        const col = Number(cell.col)
+        if ((col < listCols[0] || col > listCols[1]) && !cell.isMerged) cell.value = null
+      })
+    }
+  }
+  return count
+}
+
+/** The first and last column a list uses on `row`, counting merged boxes (name B:E reaches E). */
+function listColumnSpan(ws, row, colNumbers) {
+  let lo = Math.min(...colNumbers), hi = Math.max(...colNumbers)
+  for (const m of Object.values(ws._merges).map(x => x.model)) {
+    if (m.top <= row && m.bottom >= row && colNumbers.includes(m.left)) hi = Math.max(hi, m.right)
+  }
+  return [lo, hi]
+}
+
+/**
+ * Fill one learner list. Clears the list's own rows first (a template may hold sample names), adds rows
+ * when there are more learners than rows, and returns how many rows were added.
+ */
+export function fillList(ws, list, rows = []) {
+  const { startRow, endRow, columns = {} } = list
+  if (!startRow || !endRow || endRow < startRow) return 0
+  const capacity = endRow - startRow + 1
+  const cols = Object.entries(columns).map(([field, col]) => [field, colToNumber(col)])
+  const span = cols.length ? listColumnSpan(ws, startRow, cols.map(([, c]) => c)) : null
+  const added = insertRowsInList(ws, startRow, endRow, Math.max(0, rows.length - capacity), span)
+  const last = endRow + added
+  for (let r = startRow; r <= last; r++) {
+    const item = rows[r - startRow]
+    for (const [field, c] of cols) writeCell(ws, r, c, item ? (item[field] ?? null) : null)
+  }
+  return added
+}
+
+/** Fill a grade grid: rows per learning area, columns per term (SF9). */
+export function fillGrid(ws, grid, values = {}) {
+  if (!grid?.rows || !grid?.columns) return
+  const norm = (s) => String(s || '').trim().toLowerCase()
+  const byName = Object.fromEntries(Object.entries(values).map(([k, v]) => [norm(k), v]))
+  for (const [area, row] of Object.entries(grid.rows)) {
+    const v = byName[norm(area)] || {}
+    for (const [field, col] of Object.entries(grid.columns)) writeCell(ws, Number(row), colToNumber(col), v[field] ?? null)
+  }
+}
+
+/**
+ * Fill one sheet from a mapping. Single cells first; then the lists from the bottom up, so rows added
+ * to a list never move a list that is still to be filled (and filled cells move with their rows).
+ */
+export function fillSheet(ws, mapping, data) {
+  fillCells(ws, mapping.cells, data.cells)
+  fillGrid(ws, mapping.grid, data.grid)
+  let added = 0
+  const lists = [...(mapping.lists || [])].sort((a, b) => b.startRow - a.startRow)
+  for (const list of lists) added += fillList(ws, list, data.lists?.[list.key] || [])
+  return added
+}
+
+// ── One sheet per learner (SF9) ──────────────────────────────────────────────
+
+const FORMULA_KEYS = ['formula', 'sharedFormula', 'result', 'shareType', 'ref', 'value']
+
+/**
+ * A copy of `src` named `name`: same cells, styles, merged boxes, widths, page setup and pictures.
+ * The template's formulas are emptied (they look learners up on sheets that are left out) and its
+ * drop-down lists are removed; ALMIRENE writes the values itself.
+ */
+export function copySheet(ExcelJS, wb, src, name) {
+  const base = src.model
+  for (const row of base.rows) {
+    for (const c of row.cells) {
+      if (c.formula || c.sharedFormula || c.type === ExcelJS.ValueType.Formula) {
+        for (const k of FORMULA_KEYS) delete c[k]
+        c.type = ExcelJS.ValueType.Null
+      }
+    }
+  }
+  const ws = wb.addWorksheet(name)
+  const m = structuredClone({ ...base, media: [] })
+  // the model names merged boxes `merges` when read but `mergeCells` when set
+  ws.model = { ...m, name: ws.name, id: ws.id, mergeCells: m.merges, dataValidations: {} }
+  for (const im of src.getImages()) {
+    const { tl, br, ext, editAs } = im.range
+    ws.addImage(im.imageId, br ? { tl, br, editAs } : { tl, ext, editAs })
+  }
+  return ws
+}
+
+/** A sheet name Excel accepts: no []:*?/\, at most 31 characters, unique in the workbook. */
+export function safeSheetName(wb, wanted) {
+  const clean = String(wanted || 'Sheet').replace(/[[\]:*?/\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31) || 'Sheet'
+  let name = clean, n = 2
+  while (wb.getWorksheet(name)) name = `${clean.slice(0, 31 - String(n).length - 1)} ${n++}`
+  return name
+}
+
+/**
+ * One copy of the mapped sheet per learner, each filled with that learner's data; every other sheet
+ * of the template is left out. `learners` = [{ sheetName, cells, grid, lists }].
+ */
+export function fillPerLearner(ExcelJS, wb, mapping, learners) {
+  const src = pickSheet(wb, mapping.sheet)
+  const keep = new Set()
+  for (const learner of learners) {
+    const ws = copySheet(ExcelJS, wb, src, safeSheetName(wb, learner.sheetName))
+    fillSheet(ws, mapping, learner)
+    keep.add(ws.id)
+  }
+  for (const ws of [...wb.worksheets]) if (!keep.has(ws.id)) wb.removeWorksheet(ws.id)
+  return learners.length
+}
+
+// ── Whole workbook ───────────────────────────────────────────────────────────
+
+/**
+ * Open the uploaded template and fill it. `data` is one sheet's data, or for a per-learner mapping
+ * (`mapping.perLearner`) an array of learners. Returns { workbook, rowsAdded }.
+ */
+export async function fillTemplateWorkbook(templateData, mapping, data, ExcelJS) {
+  const X = ExcelJS || await loadExcelJS()
+  const wb = new X.Workbook()
+  await wb.xlsx.load(base64ToBytes(templateData))
+  if (mapping.perLearner) {
+    fillPerLearner(X, wb, mapping, data)
+    return { workbook: wb, rowsAdded: 0 }
+  }
+  const ws = pickSheet(wb, mapping.sheet)
+  const rowsAdded = fillSheet(ws, mapping, data)
+  return { workbook: wb, rowsAdded }
+}
+
+/** Save the filled workbook to the teacher's computer (browser only). */
+export async function downloadWorkbook(wb, fileName) {
+  const buffer = await wb.xlsx.writeBuffer()
+  const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = fileName
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}

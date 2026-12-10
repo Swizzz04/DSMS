@@ -351,7 +351,7 @@ function CampusSchoolYears({
                           }`}>{sy.status}</span>
                           {deptKey === 'basicEd' && (
                             <span className={`px-2 py-0.5 text-[10px] font-semibold rounded-full uppercase tracking-wider ${BADGE_MUTED}`}>
-                              {sy.gradingPeriodType === 'trimester' ? 'Trimester' : 'Quarterly'} · {getGradingFrameworks().find(f => f.id === sy.gradingFramework)?.label.replace(/^DepEd Order No\.\s*/, '') || 'DO 8 s.2015'}
+                              {sy.gradingPeriodType === 'trimester' ? 'Three terms' : 'Quarterly'} · {getGradingFrameworks().find(f => f.id === sy.gradingFramework)?.label.replace(/^DepEd Order No\.\s*/, '') || 'DO 8 s.2015'}
                             </span>
                           )}
                           {events.length > 0 && (
@@ -600,7 +600,7 @@ function CampusSchoolYears({
                         onChange={v => setEditSY({ ...editSY, gradingPeriodType: v })} allLabel={null}
                         options={[
                           { value: 'quarterly', label: 'Quarterly (Q1–Q4)' },
-                          { value: 'trimester', label: 'Trimester (T1–T3) — DepEd Order No. 9, s.2026' },
+                          { value: 'trimester', label: 'Three terms (T1–T3) — DepEd Order No. 009, s. 2026' },
                         ]} />
                     </div>
 

@@ -733,7 +733,7 @@ export default function EClassRecord() {
                     allLabel={null}
                     options={periods.map(p => ({ value: p.id, label: p.label }))} />
                   <p className="text-[10px] text-[var(--color-text-muted)] mt-1">
-                    {isTrimester ? 'Trimester' : 'Quarterly'} · Set by principal
+                    {isTrimester ? 'Three terms' : 'Quarterly'} · Set by principal
                   </p>
                 </div>
     <div>
