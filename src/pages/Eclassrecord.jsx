@@ -39,6 +39,7 @@ import {
 import { orderBySex, sexGroupRows } from '../utils/studentOrder'
 import { exportEClassRecord } from '../utils/exportEClassRecord'
 import { recordINC } from '../utils/incCompletionBridge'
+import { getSectionRoster } from '../utils/rosterBridge'
 
 // ── localStorage keys ──────────────────────────────────────────
 const ACTIVITIES_KEY   = 'almirene_grade_activities'
@@ -206,6 +207,8 @@ export default function EClassRecord() {
                 subjectName: load.subject,
                 gradeLevel:  load.gradeLevel,
                 section:     sec.displayName || sec.defaultName,
+                // both names, so a renamed section still finds the learners assigned under either
+                sectionNames: [sec.displayName, sec.defaultName].filter(Boolean),
                 sectionId:   sec.id,
                 teacherId:   load.teacherId,
                 teacherName: load.teacherName,
@@ -266,25 +269,22 @@ export default function EClassRecord() {
   const sections = Object.values(grouped)
 
   // ── Get students from enrollments ──────────────────────────
-  const getStudents = (gradeLevel, campKey) => {
-    try {
-      const subs = JSON.parse(localStorage.getItem('almirene_submissions') || '[]')
-      const campusName = activeCampuses?.find(c => c.key === campKey)?.name || user?.campus || ''
-
-      return subs
-        .filter(s => {
-          if (s.status !== 'approved') return false
-          const eCampus = s.enrollment?.campus || ''
-          return eCampus === campusName &&
-                 s.enrollment?.gradeLevel === gradeLevel
-        })
-        .map(s => ({
-          id:     s.id,
-          name:   `${s.student?.lastName || s.lastName || ''}, ${s.student?.firstName || s.firstName || ''} ${s.student?.middleName || s.middleName || ''}`.trim(),
-          gender: s.student?.gender || s.gender || '',
-        }))
-        .sort((a, b) => a.name.localeCompare(b.name))
-    } catch { return [] }
+  // The class's learners, from the one shared roster (rosterBridge.js): Basic Ed by grade + section
+  // + school year, college by program-year + school year. Before, every approved learner of the
+  // grade was listed, whatever their section.
+  const getStudents = (subj) => {
+    const campusName = activeCampuses?.find(c => c.key === subj.campusKey)?.name || user?.campus || ''
+    return getSectionRoster({
+      campus: [campusName, subj.campusKey],
+      gradeLevel: subj.gradeLevel,
+      section: subj.sectionNames || [subj.section],
+      schoolYear: currentSY,
+      college: subj.department === 'college',
+    }).map(s => ({
+      id:     s.id,
+      name:   `${s.student?.lastName || s.lastName || ''}, ${s.student?.firstName || s.firstName || ''} ${s.student?.middleName || s.middleName || ''}`.trim(),
+      gender: s.student?.gender || s.gender || '',
+    }))
   }
 
   // ── Activity config key ────────────────────────────────────
@@ -298,7 +298,7 @@ export default function EClassRecord() {
     if (subj.department === 'college') {
       setSubjectArea('')
       // Load college grades
-      buildCollegeRows(getStudents(subj.gradeLevel, subj.campusKey), subj, collegeSemester)
+      buildCollegeRows(getStudents(subj), subj, collegeSemester)
     } else {
       // Pre-fill subject area from the subject load (set by principal in Subject Load)
       try {
@@ -332,7 +332,7 @@ export default function EClassRecord() {
         allEntryColumns.forEach(c => { if (!savedActs[c.key]) savedActs[c.key] = [] })
       }
       setActivities(savedActs)
-      buildGradeRows(getStudents(subj.gradeLevel, subj.campusKey), savedActs, subj, period)
+      buildGradeRows(getStudents(subj), savedActs, subj, period)
     }
   }
 
@@ -410,7 +410,7 @@ export default function EClassRecord() {
     allActs[activityKey(selectedSubject)] = newActs
     saveActivitiesConfig(allActs)
     setActivities(newActs)
-    const students = getStudents(selectedSubject.gradeLevel, selectedSubject.campusKey)
+    const students = getStudents(selectedSubject)
     buildGradeRows(students, newActs, selectedSubject, gradingPeriod)
     addToast('Activities updated', 'success')
     setShowActivitySetup(false)
@@ -706,7 +706,7 @@ export default function EClassRecord() {
                   value={collegeSemester}
                   onChange={v => {
                     setCollegeSemester(v)
-                    buildCollegeRows(getStudents(selectedSubject.gradeLevel, selectedSubject.campusKey), selectedSubject, v)
+                    buildCollegeRows(getStudents(selectedSubject), selectedSubject, v)
                   }}
                   options={COLLEGE_SEMESTERS.map(s => ({ value: s.id, label: s.label }))}
                   allLabel="Select semester"

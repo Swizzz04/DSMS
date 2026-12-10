@@ -7,9 +7,9 @@ import { GRADING_PERIODS } from '../engines/gradingEngine'
 import { readCampusSchoolYears, getCurrentSchoolYear } from '../config/appConfig'
 import { DEFAULT_SF_MAPPINGS, SF_TEMPLATE_FILLABLE } from '../config/sfTemplateMappings'
 import { fillTemplateWorkbook, downloadWorkbook } from './sfTemplateFill'
+import { getSectionRoster, studentRecordFor, IN_CLASS_STATUSES } from './rosterBridge'
 
 const SUBMISSIONS_KEY = 'almirene_submissions'
-const STUDENTS_KEY    = 'almirene_students'
 const GRADES_KEY      = 'almirene_grades'
 const ATTEND_KEY      = 'almirene_attendance'
 const LOADS_KEY       = 'almirene_subject_loads'
@@ -110,6 +110,7 @@ export function normaliseStudent(s) {
     lrn:       s.student?.lrn || s.lrn || '',
     name:      full.trim(),
     firstName: first,
+    middleName: middle,
     lastName:  last,
     sex:       normaliseSex(s.student?.sex || s.student?.gender || s.sex || s.gender),
     birthdate: normaliseBirthdate(s.student?.birthDate || s.student?.birthdate || s.birthDate || s.birthdate),
@@ -126,48 +127,43 @@ export function normaliseStudent(s) {
 // ─────────────────────────────────────────────────────────────────
 // DATA FUNCTIONS
 // ─────────────────────────────────────────────────────────────────
+/**
+ * The learners of a section, from the one shared roster (rosterBridge.js: enrollment records, the
+ * same data the Students page assigns). A learner's students-list record only fills in details
+ * the enrollment lacks. `campusKey` is the campus name or key, as the callers pass it.
+ */
 export function getSectionStudents(campusKey, gradeLevel, section, schoolYear) {
-  const students = load(STUDENTS_KEY) || []
-  const fromStudents = students.filter(s =>
-    (!campusKey  || s.campusName === campusKey || s.campusKey === campusKey) &&
-    (!gradeLevel || s.academic?.gradeLevel === gradeLevel || s.gradeLevel === gradeLevel) &&
-    (!section    || s.academic?.section === section || s.section === section) &&
-    (!schoolYear || s.schoolYear === schoolYear)
-  )
-  if (fromStudents.length) return fromStudents.map(normaliseStudent)
-
-  const subs = load(SUBMISSIONS_KEY) || []
-  return subs
-    .filter(s =>
-      ['officially_enrolled','temporarily_enrolled','approved','for_payment'].includes(s.status) &&
-      (!campusKey  || s.campusName === campusKey || s.enrollment?.campus === campusKey) &&
-      (!gradeLevel || s.enrollment?.gradeLevel === gradeLevel || s.gradeLevel === gradeLevel) &&
-      (!section    || s.enrollment?.section === section || s.section === section) &&
-      (!schoolYear || s.enrollment?.schoolYear === schoolYear)
-    )
-    .map(normaliseStudent)
+  return getSectionRoster({ campus: campusKey, gradeLevel, section, schoolYear }).map(sub => {
+    const fromEnrollment = normaliseStudent(sub)
+    const record = studentRecordFor(sub)
+    if (!record) return fromEnrollment
+    const fromList = normaliseStudent(record)
+    // keep the enrollment's values; fill only the blanks (never the section or grade)
+    const filled = { ...fromEnrollment }
+    for (const [k, v] of Object.entries(fromList)) {
+      if (k === 'section' || k === 'gradeLevel' || k === 'id') continue
+      if ((filled[k] === '' || filled[k] == null) && v) filled[k] = v
+    }
+    return filled
+  })
 }
 
+/** The sections that have learners, from enrollment records (the roster's source). */
 export function getAvailableSections(campusKey, schoolYear) {
-  const subs     = load(SUBMISSIONS_KEY) || []
-  const students = load(STUDENTS_KEY) || []
-  const all = [
-    ...subs.filter(s =>
-      ['officially_enrolled','temporarily_enrolled','approved','for_payment'].includes(s.status) &&
-      (!campusKey  || s.campusName === campusKey || s.enrollment?.campus === campusKey) &&
-      (!schoolYear || s.enrollment?.schoolYear === schoolYear)
-    ).map(s => ({ gradeLevel: s.enrollment?.gradeLevel || s.gradeLevel || '', section: s.enrollment?.section || s.section || '' })),
-    ...students.filter(s =>
-      (!campusKey  || s.campusName === campusKey) &&
-      (!schoolYear || s.schoolYear === schoolYear)
-    ).map(s => ({ gradeLevel: s.academic?.gradeLevel || s.gradeLevel || '', section: s.academic?.section || s.section || '' }))
-  ]
+  const subs = load(SUBMISSIONS_KEY) || []
   const map = new Map()
-  all.forEach(({ gradeLevel, section }) => {
+  subs.filter(s =>
+    IN_CLASS_STATUSES.includes(s.status) &&
+    (!campusKey  || s.campusName === campusKey || s.enrollment?.campus === campusKey || s.campusKey === campusKey) &&
+    (!schoolYear || s.enrollment?.schoolYear === schoolYear)
+  ).forEach(s => {
+    const gradeLevel = s.enrollment?.gradeLevel || s.gradeLevel || ''
+    const section = s.enrollment?.section || s.section || ''
+    if (!gradeLevel || !section) return                     // a learner with no section is in no class yet
     const key = `${gradeLevel}||${section}`
     if (!map.has(key)) map.set(key, { gradeLevel, section })
   })
-  return Array.from(map.values()).sort((a,b) =>
+  return Array.from(map.values()).sort((a, b) =>
     a.gradeLevel.localeCompare(b.gradeLevel) || a.section.localeCompare(b.section)
   )
 }
@@ -255,6 +251,21 @@ export function getSubjectsForSection(campusKey, gradeLevel, section, schoolYear
 // BUILD DATA
 // ─────────────────────────────────────────────────────────────────
 
+/** Age as of the 1st Friday of June of the school year (approximated as June 7, DepEd standard); '' if unknown. */
+function ageOnFirstFridayOfJune(birthdate, schoolYear) {
+  if (!birthdate) return ''
+  const bday = new Date(birthdate)
+  if (isNaN(bday)) return ''
+  const refDate = new Date(parseInt(schoolYear), 5, 7)
+  return Math.floor((refDate - bday) / (365.25 * 24 * 60 * 60 * 1000))
+}
+
+/** 'YYYY-MM-DD' → 'MM/DD/YYYY' (the DepEd forms' format); anything else as it is. */
+function formatFormDate(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''))
+  return m ? `${m[2]}/${m[3]}/${m[1]}` : String(value || '')
+}
+
 export function buildSF1Data(campusKey, gradeLevel, section, schoolYear) {
   const info     = getSchoolInfo(campusKey)
   const students = getSectionStudents(campusKey, gradeLevel, section, schoolYear)
@@ -271,16 +282,7 @@ export function buildSF1Data(campusKey, gradeLevel, section, schoolYear) {
       section,
     },
     students: students.map(s => {
-      // Age as of 1st Friday of June (approx June 7 of school year start)
-      let age = ''
-      if (s.birthdate) {
-        const syYear = parseInt(schoolYear)
-        const refDate = new Date(syYear, 5, 7) // June 7
-        const bday    = new Date(s.birthdate)
-        if (!isNaN(bday)) {
-          age = Math.floor((refDate - bday) / (365.25 * 24 * 60 * 60 * 1000))
-        }
-      }
+      const age = ageOnFirstFridayOfJune(s.birthdate, schoolYear)
       return {
         lrn:          s.lrn || '',
         name:         s.name,
@@ -323,6 +325,19 @@ export function buildSF2Data(campusKey, gradeLevel, section, schoolYear, monthNa
   }
 }
 
+/**
+ * A learner's year-end result from their posted grades: general average of the last grading period
+ * (or Finals), PROMOTED / RETAINED, and the learning areas below 75. Used by SF5 and the form context.
+ */
+function summariseGrades(student, grades, lastPeriod) {
+  const stuGrades = grades.filter(g => g.studentId === student.id || g.studentId === student.studentId)
+  const last = stuGrades.filter(g => g.period === lastPeriod || g.period === 'Finals')
+  const gwaRaw = last.length ? last.reduce((sum, g) => sum + (g.transmuted || 0), 0) / last.length : null
+  const gwa = gwaRaw ? Math.round(gwaRaw) : null
+  const failedAreas = last.filter(g => g.transmuted < 75).map(g => g.subjectName).join(', ')
+  return { gwa, action: gwa === null ? 'N/A' : gwa >= 75 ? 'PROMOTED' : 'RETAINED', failedAreas: failedAreas || '' }
+}
+
 export function buildSF5Data(campusKey, gradeLevel, section, schoolYear) {
   const info       = getSchoolInfo(campusKey)
   const students   = getSectionStudents(campusKey, gradeLevel, section, schoolYear)
@@ -330,14 +345,7 @@ export function buildSF5Data(campusKey, gradeLevel, section, schoolYear) {
   const lastPeriod = getPeriodIdsForSchoolYear(schoolYear, campusKey).slice(-1)[0] || 'Q4'
   return {
     header: { schoolName: info.schoolName, schoolId: info.schoolId, region: info.region, division: info.division, district: info.district, schoolYear, gradeLevel, section },
-    students: students.map(s => {
-      const stuGrades = grades.filter(g => g.studentId === s.id || g.studentId === s.studentId)
-      const q4 = stuGrades.filter(g => g.period === lastPeriod || g.period === 'Finals')
-      const gwaRaw = q4.length ? q4.reduce((sum, g) => sum + (g.transmuted || 0), 0) / q4.length : null
-      const gwa = gwaRaw ? Math.round(gwaRaw) : null
-      const failedAreas = stuGrades.filter(g => (g.period===lastPeriod||g.period==='Finals') && g.transmuted < 75).map(g => g.subjectName).join(', ')
-      return { lrn: s.lrn, name: s.name, sex: s.sex, gwa, action: gwa === null ? 'N/A' : gwa >= 75 ? 'PROMOTED' : 'RETAINED', failedAreas: failedAreas || '' }
-    }),
+    students: students.map(s => ({ lrn: s.lrn, name: s.name, sex: s.sex, ...summariseGrades(s, grades, lastPeriod) })),
   }
 }
 
@@ -567,43 +575,71 @@ function buildSF10Sheet(data) {
 const byName = (a, b) => String(a.name).localeCompare(String(b.name))
 
 /**
- * Split learners into the boys' and girls' lists the DepEd forms use, each alphabetical.
- * Learners with no sex recorded fit neither list; they are counted so the teacher is told.
+ * Every value in the form field library (config/formFieldLibrary.js) for one section: the header
+ * values and one row per learner. Any form, built-in or custom, is filled from this, so a form
+ * never needs data code of its own. `month` is the month chosen on Teacher Forms (attendance).
+ * Returns { cells, learners } with learners alphabetical.
  */
-function splitBySex(students, toRow) {
-  const male = [], female = []
-  let unplaced = 0
-  for (const s of [...students].sort(byName)) {
-    if (s.sex === 'M') male.push(toRow(s))
-    else if (s.sex === 'F') female.push(toRow(s))
-    else unplaced++
+export function buildFormContext(campusKey, gradeLevel, section, schoolYear, { month = '', campusName = '' } = {}) {
+  const info       = getSchoolInfo(campusKey)
+  const students   = [...getSectionStudents(campusKey, gradeLevel, section, schoolYear)].sort(byName)
+  const attendance = month ? getAttendanceForMonth(campusKey, gradeLevel, section, schoolYear, month) : {}
+  const grades     = getGradesForSection(campusKey, gradeLevel, section, schoolYear)
+  const lastPeriod = getPeriodIdsForSchoolYear(schoolYear, campusKey).slice(-1)[0] || 'Q4'
+  const today      = new Date()
+  const learners = students.map(s => {
+    const atRec = attendance[s.id] || attendance[s.studentId] || {}
+    return {
+      lrn: s.lrn || '', studentId: s.studentId || '', name: s.name, nameUpper: String(s.name || '').toUpperCase(),
+      lastName: s.lastName || '', firstName: s.firstName || '', middleName: s.middleName || '',
+      sex: s.sex || '', birthdate: formatFormDate(s.birthdate), age: ageOnFirstFridayOfJune(s.birthdate, schoolYear),
+      religion: s.religion || '', address: s.address || '', contactNumber: s.contactNumber || '',
+      fatherName: s.fatherName || '', motherName: s.motherName || '',
+      totalAbsent: Object.values(atRec).filter(v => v === 'absent').length,
+      totalTardy:  Object.values(atRec).filter(v => v === 'late').length,
+      ...summariseGrades(s, grades, lastPeriod),
+    }
+  })
+  const male = learners.filter(l => l.sex === 'M').length
+  const female = learners.filter(l => l.sex === 'F').length
+  return {
+    cells: {
+      schoolName: info.schoolName, schoolId: info.schoolId, region: info.region, division: info.division,
+      district: info.district, campusName: campusName || campusKey || '', schoolYear, gradeLevel, section, month,
+      learnerCount: learners.length, maleCount: male, femaleCount: female,
+      dateToday: formatFormDate(today.toISOString().slice(0, 10)),
+    },
+    learners,
   }
-  return { lists: { male, female }, unplaced }
 }
 
-// Each form's data in the shape its mapping expects: { cells, lists }
-const TEMPLATE_DATA = {
-  sf2: (data) => {
-    const { lists, unplaced } = splitBySex(data.students, s => ({ name: s.name, totalAbsent: s.totalAbsent || 0, totalTardy: s.totalTardy || 0 }))
-    return { cells: { ...data.header }, lists, unplaced }
-  },
-  sf5: (data) => {
-    const { lists, unplaced } = splitBySex(data.students, s => ({ lrn: s.lrn, name: s.name, gwa: s.gwa ?? '', action: s.action, failedAreas: s.failedAreas }))
-    return { cells: { ...data.header }, lists, unplaced }
-  },
+/**
+ * The lists a mapping can ask for, numbered 1, 2, 3 … within each list:
+ *   all    — every learner
+ *   male / female — boys and girls; learners with no sex recorded fit neither and are counted
+ */
+export function formLists(learners) {
+  const number = (rows) => rows.map((r, i) => ({ ...r, rowNo: i + 1 }))
+  const male = learners.filter(l => l.sex === 'M'), female = learners.filter(l => l.sex === 'F')
+  return {
+    lists: { all: number(learners), male: number(male), female: number(female) },
+    unplaced: learners.length - male.length - female.length,
+  }
 }
 
 /**
  * Fill the campus's uploaded template for a form and download it. Uses the mapping saved with the
  * template, or the ready-made one for the DepEd layout. Returns a note for the teacher, or ''.
  */
-async function exportFromTemplate(formId, tmpl, data, fileName) {
+async function exportFromTemplate(formId, tmpl, context, fileName) {
   const mapping = tmpl.mapping || DEFAULT_SF_MAPPINGS[formId]
-  const filled  = TEMPLATE_DATA[formId](data)
-  const { workbook } = await fillTemplateWorkbook(tmpl.fileData, mapping, filled)
+  const { lists, unplaced } = formLists(context.learners)
+  const { workbook } = await fillTemplateWorkbook(tmpl.fileData, mapping, { cells: context.cells, lists })
   await downloadWorkbook(workbook, fileName)
-  return filled.unplaced
-    ? `${filled.unplaced} learner${filled.unplaced === 1 ? ' has' : 's have'} no sex recorded, so ${filled.unplaced === 1 ? 'is' : 'are'} not on the form.`
+  // learners with no sex recorded are only missing when the form splits boys and girls
+  const splits = (mapping.lists || []).some(l => l.key === 'male' || l.key === 'female')
+  return splits && unplaced
+    ? `${unplaced} learner${unplaced === 1 ? ' has' : 's have'} no sex recorded, so ${unplaced === 1 ? 'is' : 'are'} not on the form.`
     : ''
 }
 
@@ -710,7 +746,7 @@ export async function exportSF2(campusKey, gradeLevel, section, schoolYear, mont
   const data = buildSF2Data(campusKey, gradeLevel, section, schoolYear, monthName)
   const fileName = `SF2_${(gradeLevel||'').replace(/\W/g,'_')}_${(section||'').replace(/\W/g,'_')}_${monthName}_${schoolYear}.xlsx`
   const tmpl = getUsableTemplate('sf2', campusKey)
-  if (tmpl) return { count: data.students.length, note: await exportFromTemplate('sf2', tmpl, data, fileName) }
+  if (tmpl) return { count: data.students.length, note: await exportFromTemplate('sf2', tmpl, buildFormContext(campusKey, gradeLevel, section, schoolYear, { month: monthName }), fileName) }
   const XLSX = (await import('xlsx')).default || (await import('xlsx'))
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, buildSF2Sheet(data), 'SF2')
   XLSX.writeFile(wb, fileName)
@@ -721,7 +757,7 @@ export async function exportSF5(campusKey, gradeLevel, section, schoolYear) {
   const data = buildSF5Data(campusKey, gradeLevel, section, schoolYear)
   const fileName = `SF5_${(gradeLevel||'').replace(/\W/g,'_')}_${(section||'').replace(/\W/g,'_')}_${schoolYear}.xlsx`
   const tmpl = getUsableTemplate('sf5', campusKey)
-  if (tmpl) return { count: data.students.length, note: await exportFromTemplate('sf5', tmpl, data, fileName) }
+  if (tmpl) return { count: data.students.length, note: await exportFromTemplate('sf5', tmpl, buildFormContext(campusKey, gradeLevel, section, schoolYear), fileName) }
   const XLSX = (await import('xlsx')).default || (await import('xlsx'))
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, buildSF5Sheet(data), 'SF5')
   XLSX.writeFile(wb, fileName)

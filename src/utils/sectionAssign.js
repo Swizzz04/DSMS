@@ -5,6 +5,7 @@
  * A student here is { id, lastName, firstName, section }.
  *   planAutoAssign  places students who have no section: even split, A-Z by last name.
  *   planMove        moves chosen students into one section, respecting the seat limit and the role.
+ *   pickSectionForNewLearner  the section one newly approved learner goes into.
  */
 import { OVERRIDE_ROLES } from './sectionCapacity'
 
@@ -91,4 +92,53 @@ export function planMove({ students, section, counts, capacity, role }) {
     return { moves, blocked: [], skipped, needsConfirm: extra.length > 0, overBy: extra.length }
   }
   return { moves, blocked: extra.map(s => s.id), skipped, needsConfirm: false, overBy: 0 }
+}
+
+// ── One new learner (automatic placement on approval) ──────────────────────
+
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+
+/**
+ * What sections of a level are called when the school gave no name (same rule as Subject Load):
+ * Basic Ed "Grade 7" → "Grade 7-A"; College "BS Nursing - 1st Year" → "Nursing 1st-A".
+ */
+export function sectionPrefixFor(level, isCollege = false) {
+  if (!isCollege) return String(level || '')
+  const [prog = '', yr = ''] = String(level || '').split(' - ')
+  return `${prog.replace('BS ', '')} ${yr.replace(' Year', '')}`
+}
+
+/** The i-th section of a level: the school's own name from Settings, else "<prefix>-<letter>". */
+export function sectionNameAt(i, names, prefix) {
+  return (names && names[i]) || `${prefix}-${LETTERS[i] || i + 1}`
+}
+
+/**
+ * The section a newly approved learner goes into.
+ *  1. Sections in order (the Settings names, then "<prefix>-A, B, C…"): the first one that already
+ *     exists or is named in Settings and still has a free seat.
+ *  2. Before a brand-new section is opened, any other section that already has learners and a free
+ *     seat (e.g. one renamed in Subject Load).
+ *  3. Otherwise the next section in order opens.
+ * @returns {{ section: string, opened: boolean }}  opened = the learner starts an empty section because the ones before it are full
+ */
+export function pickSectionForNewLearner({ names = [], counts = {}, capacity, prefix }) {
+  const seats = (name) => counts?.[name] || 0
+  const configured = (names || []).filter(Boolean)
+  const limit = configured.length + Object.keys(counts || {}).length + LETTERS.length + 1
+  const inOrder = Array.from({ length: limit }, (_, i) => sectionNameAt(i, configured, prefix))
+  const others = Object.keys(counts || {})
+    .filter(n => !inOrder.includes(n) && seats(n) < capacity)
+    .sort((a, b) => a.localeCompare(b))
+  for (let i = 0; i < inOrder.length; i++) {
+    const name = inOrder[i]
+    const known = configured.includes(name) || seats(name) > 0
+    if (known) {
+      if (seats(name) < capacity) return { section: name, opened: i > 0 && seats(name) === 0 }
+      continue
+    }
+    if (others.length) return { section: others[0], opened: false }
+    return { section: name, opened: i > 0 }
+  }
+  return { section: '', opened: false }
 }

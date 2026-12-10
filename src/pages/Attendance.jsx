@@ -29,6 +29,7 @@ import GroupedSelect from '../components/GroupedSelect'
 import SlidingTabs from '../components/SlidingTabs'
 import DatePicker   from '../components/DatePicker'
 import { SortTh, Pager, useTablePaging } from '../components/DataTable'
+import { getSectionRoster } from '../utils/rosterBridge'
 import {
   getAttendance, getAttendanceByDate, saveBulkAttendance,
   isAttendanceRecorded, getRecordedDates, getTodayString,
@@ -572,6 +573,8 @@ export default function Attendance() {
             subjectName: load.subject,
             gradeLevel:  load.gradeLevel,
             section:     sec.displayName || sec.defaultName,
+            // both names, so a renamed section still finds the learners assigned under either
+            sectionNames: [sec.displayName, sec.defaultName].filter(Boolean),
             sectionId:   sec.id,
             department:  'basicEd',
           })
@@ -602,26 +605,24 @@ export default function Attendance() {
     } catch { return [] }
   })()
 
-  // Approved students for the selected subject's grade level / program, on this campus.
+  // The class's learners, from the one shared roster (rosterBridge.js): Basic Ed by grade + section
+  // + school year, college by program-year + school year. Before, every approved learner of the
+  // grade was listed, whatever their section.
   // Memoised: DailyEntry reloads its rows whenever this array changes identity, which
   // would wipe a teacher's unsaved marks on any parent re-render.
   const students = useMemo(() => {
     if (!selectedSubject || !campusName) return []
-    try {
-      const subs = JSON.parse(localStorage.getItem('almirene_submissions') || '[]')
-      return subs
-        .filter(s =>
-          s.status === 'approved' &&
-          (s.enrollment?.campus || '') === campusName &&
-          s.enrollment?.gradeLevel === selectedSubject.gradeLevel
-        )
-        .map(s => ({
-          id:   s.id,
-          name: `${s.student?.lastName || ''}, ${s.student?.firstName || ''}`.trim(),
-        }))
-        .sort((a, b) => a.name.localeCompare(b.name))
-    } catch { return [] }
-  }, [selectedSubject, campusName])
+    return getSectionRoster({
+      campus: [campusName, campusKey],
+      gradeLevel: selectedSubject.gradeLevel,
+      section: selectedSubject.sectionNames || [selectedSubject.section],
+      schoolYear,
+      college: selectedSubject.department === 'college',
+    }).map(s => ({
+      id:   s.id,
+      name: `${s.student?.lastName || ''}, ${s.student?.firstName || ''}`.trim(),
+    }))
+  }, [selectedSubject, campusName, campusKey, schoolYear])
 
   // Group loads by section for the subject list
   const grouped = {}

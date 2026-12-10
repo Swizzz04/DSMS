@@ -61,6 +61,18 @@ export function parseAddress(address) {
   return m ? { col: colToNumber(m[1]), row: Number(m[2]) } : null
 }
 
+/** 1 → 'A', 29 → 'AC' */
+export function numberToCol(n) {
+  let s = ''
+  for (let x = Number(n); x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s
+  return s
+}
+
+/** (13, 29) → 'AC13' */
+export function addressOf(row, col) {
+  return `${numberToCol(col)}${row}`
+}
+
 /** The sheet the mapping names, or the first visible sheet. */
 export function pickSheet(wb, name) {
   return (name && wb.getWorksheet(name)) || wb.worksheets.find(ws => ws.state !== 'hidden' && ws.state !== 'veryHidden') || wb.worksheets[0]
@@ -249,4 +261,65 @@ export async function downloadWorkbook(wb, fileName) {
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+// ── For the Map fields editor ────────────────────────────────────────────────
+
+/**
+ * A plain picture of a sheet for showing it as a grid: each cell's text, its merged box (col/row span)
+ * and a little styling. Cells covered by a merged box are left out. Limited to `maxRows` × `maxCols`.
+ * Returns { rows: [{ r, cells: [{ c, text, colSpan, rowSpan, bold, align }] }], colWidths, maxRow, maxCol }.
+ */
+export function sheetPreview(ws, { maxRows = 220, maxCols = 60 } = {}) {
+  const maxRow = Math.min(ws.rowCount || 0, maxRows)
+  let maxCol = 0
+  ws.eachRow({ includeEmpty: false }, row => { maxCol = Math.max(maxCol, row.cellCount || 0) })
+  maxCol = Math.min(Math.max(maxCol, ws.columnCount || 0), maxCols)
+
+  const covered = new Set(), spans = new Map()
+  for (const m of Object.values(ws._merges || {}).map(x => x.model)) {
+    spans.set(`${m.top}:${m.left}`, { rowSpan: m.bottom - m.top + 1, colSpan: m.right - m.left + 1 })
+    for (let r = m.top; r <= m.bottom; r++) for (let c = m.left; c <= m.right; c++) if (r !== m.top || c !== m.left) covered.add(`${r}:${c}`)
+  }
+  const rows = []
+  for (let r = 1; r <= maxRow; r++) {
+    const cells = []
+    for (let c = 1; c <= maxCol; c++) {
+      if (covered.has(`${r}:${c}`)) continue
+      const cell = ws.getCell(r, c)
+      const span = spans.get(`${r}:${c}`) || { rowSpan: 1, colSpan: 1 }
+      let text = ''
+      try { text = cell.text ?? '' } catch { text = '' }
+      cells.push({
+        c, text: String(text).slice(0, 120),
+        colSpan: Math.min(span.colSpan, maxCol - c + 1), rowSpan: Math.min(span.rowSpan, maxRow - r + 1),
+        bold: !!cell.font?.bold, align: cell.alignment?.horizontal || '',
+      })
+    }
+    rows.push({ r, cells })
+  }
+  const colWidths = Array.from({ length: maxCol }, (_, i) => ws.getColumn(i + 1).width || 9)
+  return { rows, colWidths, maxRow, maxCol }
+}
+
+/**
+ * Problems that stop a mapping from being saved, in plain words; empty when it is fine.
+ * `fields` is the form's entry in SF_MAPPING_FIELDS (labels for the messages).
+ */
+export function mappingProblems(mapping, fields) {
+  const out = []
+  const labelOf = (key) => fields?.lists?.find(l => l.key === key)?.label || key
+  const lists = mapping?.lists || []
+  for (const l of lists) {
+    if (!l.startRow || !l.endRow) out.push(`${labelOf(l.key)}: set the first and last row.`)
+    else if (l.endRow < l.startRow) out.push(`${labelOf(l.key)}: the last row is above the first row.`)
+    if (!l.columns || !Object.values(l.columns).some(Boolean)) out.push(`${labelOf(l.key)}: place at least one column.`)
+  }
+  for (let i = 0; i < lists.length; i++) for (let j = i + 1; j < lists.length; j++) {
+    const a = lists[i], b = lists[j]
+    if (a.startRow && b.startRow && a.startRow <= b.endRow && b.startRow <= a.endRow) {
+      out.push(`${labelOf(a.key)} and ${labelOf(b.key)} use the same rows.`)
+    }
+  }
+  return out
 }

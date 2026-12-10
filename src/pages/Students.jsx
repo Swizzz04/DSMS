@@ -19,6 +19,7 @@ import { useAppConfig } from '../context/AppConfigContext'
 import GradeLevelSelect from '../components/GradeLevelSelect'
 import GroupedSelect from '../components/GroupedSelect'
 import SectionAssignModal from '../components/SectionAssignModal'
+import BulkSectionBar from '../components/BulkSectionBar'
 import { SortTh, Pager, useTablePaging } from '../components/DataTable'
 import { useCampusFilter } from '../context/CampusFilterContext'
 import { getSubjectLoadData, getLegacyMaxPerSection } from '../utils/subjectLoadBridge'
@@ -623,7 +624,7 @@ const STUDENT_SORTERS = {
 
 export default function Students() {
   const { user } = useAuth()
-  const { activeCampuses, getCampusCurrentSchoolYear, getSchoolYearLabel, isBasicGrade, isCollegeGrade, basicEdGroups, collegeYearLevels: YEAR_LEVELS, getSectionNames, getProgramYearLevels, getConfiguredSectionCapacity } = useAppConfig()
+  const { activeCampuses, getCampusCurrentSchoolYear, getSchoolYearLabel, isBasicGrade, isCollegeGrade, basicEdGroups, collegeYearLevels: YEAR_LEVELS, getSectionNames, getProgramYearLevels, getConfiguredSectionCapacity, campusGradeLevels, updateConfig } = useAppConfig()
   const BASIC_GROUPS = useMemo(() => buildBasicGroups(basicEdGroups), [basicEdGroups])
   const allBasicGrades = BASIC_GROUPS.flatMap(g => g.grades)
   const location = useLocation()
@@ -652,6 +653,7 @@ export default function Students() {
   const [studentToPrint, setStudentToPrint]     = useState(null)
   const [showAssign, setShowAssign]         = useState(false)  // bulk Assign sections window
   const [pendingAssign, setPendingAssign]       = useState(null)   // { stu, name, count, capacity } while "Assign anyway?" is open
+  const [ticked, setTicked]                     = useState(() => new Set())   // learners ticked on the list for a bulk move
   const printRef = useRef()
   const { campusFilter } = useCampusFilter()
   const [loading, setLoading] = useState(true)
@@ -706,12 +708,27 @@ export default function Students() {
     return effectiveCapacity(getConfiguredSectionCapacity(camp.key, gradeLevel), legacy)
   }
 
+  // Seats per section, changed from Section Assign: the same number Settings → Grade Levels saves for the level.
+  // Tech Admin and Registrars only (Admin is overview only).
+  const canEditSeats = ['technical_admin', 'registrar_basic', 'registrar_college'].includes(user?.role)
+  const saveSeatsFor = (stu, seats) => {
+    const camp = activeCampuses.find(c => c.name === stu.academic.campus)
+    if (!camp) return false
+    try {
+      const entry = campusGradeLevels?.[camp.key] || {}
+      updateConfig('campusGradeLevels', { ...campusGradeLevels, [camp.key]: {
+        ...entry, capacity: { ...(entry.capacity || {}), [stu.academic.gradeLevel]: seats },
+      } })
+      return true
+    } catch { return false }
+  }
+
   // Head count per section: same campus, level and school year; withdrawn / rejected never count.
   const sectionCountsFor = (stu) => countBySection(toSectionRecords(enrollments), {
     campus: stu.academic.campus, level: stu.academic.gradeLevel, schoolYear: stu.academic.schoolYear,
   })
 
-  // `override` = an Admin / Technical Admin confirmed "Assign anyway?" for a full section.
+  // `override` = a Tech Admin or Registrar confirmed "Assign anyway?" for a full section.
   const assignSection = (stu, name, override = false) => {
     try {
       updateSubmissionSections([{ id: stu.id, section: name, override }])
@@ -738,7 +755,7 @@ export default function Students() {
     const decision = assignDecision({ counts, capacity, section: name, current: stu.academic.section || '', role: user?.role })
     if (decision === 'ok') return assignSection(stu, name)
     if (decision === 'confirm') return setPendingAssign({ stu, name, count: counts[name] || 0, capacity })
-    addToast(`${name} is full (${counts[name] || 0}/${capacity}). Choose another section or ask an Admin.`, 'error')
+    addToast(`${name} is full (${counts[name] || 0}/${capacity}). Choose another section or ask a Registrar or the Tech Admin.`, 'error')
   }
 
   const isCampusLocked = user?.role === 'registrar_college' || user?.role === 'registrar_basic' || user?.role === 'principal_basic' || user?.role === 'program_head'
@@ -779,6 +796,7 @@ export default function Students() {
       students={assignScope} role={user?.role}
       getOptions={sectionOptionsFor} getCapacity={capacityFor} getCounts={sectionCountsFor}
       onApply={applySectionBatch} addToast={addToast}
+      canEditSeats={canEditSeats} onSaveSeats={saveSeatsFor}
     />
   ) : null
   const assignButton = canAssignSection ? (
@@ -795,6 +813,18 @@ export default function Students() {
     descFirst:   ['enrolled'],
     resetOn:     [searchQuery, statusFilter, gradeLevelFilter, effectiveCampusName],
   })
+
+  // Ticked learners (bulk move). A filter change starts over, so nobody hidden stays ticked.
+  useEffect(() => { setTicked(new Set()) }, [searchQuery, statusFilter, gradeLevelFilter, effectiveCampusName])
+  const toggleTick = (id) => setTicked(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n })
+  const pageAllTicked = rows.length > 0 && rows.every(s => ticked.has(s.id))
+  const pageSomeTicked = rows.some(s => ticked.has(s.id))
+  const togglePage = () => setTicked(prev => {
+    const n = new Set(prev)
+    rows.forEach(s => pageAllTicked ? n.delete(s.id) : n.add(s.id))
+    return n
+  })
+  const tickedStudents = filtered.filter(s => ticked.has(s.id))
 
   const stats = {
     total:     roleFiltered.length,
@@ -1180,9 +1210,26 @@ export default function Students() {
         {filtered.length === 0 ? <EmptyState type={hasFilters ? 'search' : 'students'} onClear={hasFilters ? clearFilters : undefined} /> : (
           <>
             <ul className="md:hidden divide-y divide-[var(--color-border)]">
+              {canAssignSection && rows.length > 0 && (
+                <li className="px-4 py-2.5 bg-[var(--color-bg-subtle)]">
+                  <label className="flex items-center gap-3 text-xs font-semibold text-[var(--color-text-secondary)] cursor-pointer">
+                    <input type="checkbox" checked={pageAllTicked}
+                      ref={el => { if (el) el.indeterminate = !pageAllTicked && pageSomeTicked }}
+                      onChange={togglePage} className="w-5 h-5 accent-[var(--color-action)]" />
+                    Tick everyone on this page
+                  </label>
+                </li>
+              )}
               {rows.map(s => (
-                <li key={s.id}>
-                  <button onClick={() => { setSelectedStudent(s); setShowModal(true) }} className="w-full text-left px-4 py-4 hover:bg-[color-mix(in_srgb,var(--color-bg-subtle)_50%,transparent)] transition flex items-center gap-3">
+                <li key={s.id} className={canAssignSection ? 'flex items-center' : undefined}>
+                  {canAssignSection && (
+                    <label className="pl-4 pr-1 self-stretch flex items-center cursor-pointer">
+                      <input type="checkbox" checked={ticked.has(s.id)} onChange={() => toggleTick(s.id)}
+                        className="w-5 h-5 accent-[var(--color-action)]"
+                        aria-label={`Select ${s.personal.firstName} ${s.personal.lastName}`} />
+                    </label>
+                  )}
+                  <button onClick={() => { setSelectedStudent(s); setShowModal(true) }} className="w-full min-w-0 text-left px-4 py-4 hover:bg-[color-mix(in_srgb,var(--color-bg-subtle)_50%,transparent)] transition flex items-center gap-3">
                     <div className="w-10 h-10 bg-primary/10 rounded-full flex items-center justify-center flex-shrink-0"><Users className="w-5 h-5 text-[var(--color-primary-readable)]" /></div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2 mb-0.5">
@@ -1207,6 +1254,14 @@ export default function Students() {
               <table className="w-full [&_th]:!px-3 [&_td]:!px-3">
                 <thead className="bg-[var(--color-bg-subtle)]">
                   <tr>
+                    {canAssignSection && (
+                      <th scope="col" className="th w-10">
+                        <input type="checkbox" checked={pageAllTicked}
+                          ref={el => { if (el) el.indeterminate = !pageAllTicked && pageSomeTicked }}
+                          onChange={togglePage} className="w-4 h-4 accent-[var(--color-action)] cursor-pointer"
+                          aria-label={pageAllTicked ? 'Untick everyone on this page' : 'Tick everyone on this page'} />
+                      </th>
+                    )}
                     <SortTh label="Student" sortKey="name" sort={sort} onSort={onSort} />
                     <SortTh label="Student ID" sortKey="id" sort={sort} onSort={onSort} />
                     <SortTh label={user?.role === 'registrar_college' ? 'Program & Year' : 'Grade Level'} sortKey="grade" sort={sort} onSort={onSort} />
@@ -1219,7 +1274,14 @@ export default function Students() {
                 </thead>
                 <tbody className="divide-y divide-[var(--color-border)]">
                   {rows.map(s => (
-                    <tr key={s.id} onClick={() => { setSelectedStudent(s); setShowModal(true) }} className="table-row cursor-pointer">
+                    <tr key={s.id} onClick={() => { setSelectedStudent(s); setShowModal(true) }} className="table-row cursor-pointer" aria-selected={canAssignSection ? ticked.has(s.id) : undefined}>
+                      {canAssignSection && (
+                        <td className="td w-10" onClick={e => e.stopPropagation()}>
+                          <input type="checkbox" checked={ticked.has(s.id)} onChange={() => toggleTick(s.id)}
+                            className="w-4 h-4 accent-[var(--color-action)] cursor-pointer"
+                            aria-label={`Select ${s.personal.firstName} ${s.personal.lastName}`} />
+                        </td>
+                      )}
                       <td className="td">
                         <button
                           type="button"
@@ -1257,6 +1319,14 @@ export default function Students() {
           </>
         )}
       </div>
+
+      {canAssignSection && (
+        <BulkSectionBar
+          selected={tickedStudents} role={user?.role}
+          getOptions={sectionOptionsFor} getCapacity={capacityFor} getCounts={sectionCountsFor}
+          onApply={applySectionBatch} onClear={() => setTicked(new Set())} addToast={addToast}
+        />
+      )}
 
       {showModal && selectedStudent && (
         <ModalPortal>
@@ -1334,7 +1404,7 @@ export default function Students() {
                             <p className="text-xs text-[var(--color-text-muted)] mt-1.5">
                               {canOverride
                                 ? 'A full section asks for confirmation before it takes another student.'
-                                : 'Full sections cannot be chosen. Ask an Admin if a student must go in one.'}
+                                : 'Full sections cannot be chosen. Ask a Registrar or the Tech Admin if a student must go in one.'}
                             </p>
                           )}
                         </>

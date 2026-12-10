@@ -24,6 +24,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { DEFAULT_WEBSITE_CONTENT, getCurrentSchoolYear, readCampusSchoolYears } from '../config/appConfig'
+import { toSectionRecords, countBySection } from './sectionCapacity'
+import { pickSectionForNewLearner } from './sectionAssign'
 
 const STORAGE_KEY  = 'almirene_submissions'
 const COUNTER_KEY  = 'almirene_ref_counter'
@@ -248,6 +250,33 @@ export function updateSubmissionStatus(key, newStatus) {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(submissions))
     return true
   } catch { return false }
+}
+
+/**
+ * Seat a just-approved learner: the first section of their level with a free seat, or the next
+ * section when all are full (rules in utils/sectionAssign.js pickSectionForNewLearner).
+ * Runs once: a learner who already has a section, or is not approved, is left as is.
+ * `setupFor({ campus, gradeLevel, schoolYear })` → { names, capacity, prefix } comes from the page,
+ * which reads Settings → Grade Levels; this file only counts and writes.
+ * @returns {{ section: string, opened: boolean, placed: boolean }}
+ */
+export function placeApprovedLearner(key, setupFor) {
+  const none = { section: '', opened: false, placed: false }
+  try {
+    const submissions = getWebsiteSubmissions()
+    const sub = submissions.find(s => s.referenceNumber === key || s.id === key)
+    if (!sub || sub.status !== 'approved') return none
+    if (sub.enrollment?.section) return { section: sub.enrollment.section, opened: false, placed: false }
+    const [rec] = toSectionRecords([sub])
+    if (!rec.campus || !rec.gradeLevel) return none
+    const setup = setupFor?.(rec)
+    if (!setup || !setup.capacity) return none
+    const counts = countBySection(toSectionRecords(submissions), { campus: rec.campus, level: rec.gradeLevel, schoolYear: rec.schoolYear })
+    const pick = pickSectionForNewLearner({ names: setup.names, counts, capacity: setup.capacity, prefix: setup.prefix })
+    if (!pick.section) return none
+    updateSubmissionSections([{ id: sub.id || sub.referenceNumber, section: pick.section }])
+    return { ...pick, placed: true }
+  } catch { return none }
 }
 
 /** The Student ID of a submission ('' while it is not approved yet). */
