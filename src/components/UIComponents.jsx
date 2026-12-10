@@ -488,9 +488,11 @@ export function ToastContainer({ toasts, onRemove, removeToast }) {
   // Rendered on document.body so it is always pinned to the screen corner. Inside a page
   // (which animates with a transform) a fixed element is positioned against the page
   // instead, and the toast would sit over the table. Bottom-right of the screen.
+  // --toast-lift: height of a bar pinned to the bottom of the page (e.g. the Students bulk bar), so a
+  // toast sits above it instead of covering it. 0 when no such bar is showing.
   return createPortal(
     <div
-      className="fixed bottom-20 left-4 right-4 sm:left-auto lg:bottom-6 lg:right-6 z-[10000] flex flex-col-reverse items-end gap-2 pointer-events-none"
+      className="fixed bottom-[calc(5rem_+_var(--toast-lift,0px))] left-4 right-4 sm:left-auto lg:bottom-[calc(1.5rem_+_var(--toast-lift,0px))] lg:right-6 z-[10000] flex flex-col-reverse items-end gap-2 pointer-events-none"
       aria-live="polite"
     >
       {toasts.map(t => (
