@@ -28,6 +28,8 @@ import { loadCampusCfg, saveCampusCfg } from '../utils/campusConfigBridge'
 import { getWebsiteContent, saveWebsiteContent as storeWebsiteContent } from '../utils/websiteContentBridge'
 import { getFormTemplates, saveFormTemplates, getCustomFormTypes, saveCustomFormTypes } from '../utils/teacherFormsBridge'
 import { templateFileProblem, SF_TEMPLATE_EXTENSION } from '../utils/sfTemplateFill'
+import { SF_TEMPLATE_FILLABLE } from '../config/sfTemplateMappings'
+import SfTemplateMapper from '../components/settings/SfTemplateMapper'
 import { getWebsiteSubmissions } from '../utils/enrollmentBridge'
 import { resolveSettingsCampus, picksCampusInHeader, canEditFees, canResetFees } from '../utils/settingsCampus'
 import { frameworksInUse, changedLockedFrameworks } from '../utils/schoolYearLock'
@@ -1279,6 +1281,20 @@ export default function Settings() {
       addToast(`Template uploaded: ${file.name}`, 'success')
     }
     reader.readAsDataURL(file)
+  }
+
+  // Map fields (SF2/SF5): where each value goes on this campus's uploaded template
+  const [mapperFor, setMapperFor] = useState(null)        // template type being mapped
+  const saveTemplateMapping = (templateType, mapping) => {
+    const updated = formTemplates.map(t => (t.type === templateType && ownsRow(t)) ? { ...t, mapping, mappedAt: new Date().toISOString(), mappedBy: user?.name || 'Admin' } : t)
+    try {
+      saveFormTemplates(updated)
+      setFormTemplates(updated)
+      setMapperFor(null)
+      addToast('Mapping saved. Exports of this form now use it.', 'success')
+    } catch {
+      addToast('The mapping could not be saved: browser storage is full.', 'error')
+    }
   }
 
   const removeTemplate = (templateType) => {
@@ -3320,7 +3336,7 @@ export default function Settings() {
 
             <div className="flex items-center gap-2 p-3 bg-[var(--color-info-light)] border border-[var(--color-info-border)] rounded-xl text-xs text-[var(--color-info-text)]">
               <Info className="w-4 h-4 flex-shrink-0" />
-              Templates are stored locally for now. When the backend is connected, they will be stored on the server and used automatically for all exports. Right now an uploaded template is filled in for SF2 and SF5; the other forms still export in the automatic format.
+              Templates are stored locally for now. When the backend is connected, they will be stored on the server and used automatically for all exports. Right now an uploaded template is filled in for SF2 and SF5 (click Map fields to check where each value goes); the other forms still export in the automatic format.
             </div>
 
             <div className="grid grid-cols-1 gap-4">
@@ -3349,9 +3365,15 @@ export default function Settings() {
                               <p className="text-xs font-medium text-[var(--color-success-text)] truncate">{existing.fileName}</p>
                               <p className="text-[10px] text-[var(--color-success-text)] opacity-70">
                                 {(existing.fileSize / 1024).toFixed(1)} KB · Uploaded {new Date(existing.uploadedAt).toLocaleDateString()} by {existing.uploadedBy}
+                                {SF_TEMPLATE_FILLABLE.includes(tmpl.id) && <> · {existing.mapping ? 'Custom mapping' : 'Ready-made DepEd mapping'}</>}
                               </p>
                             </div>
                             <div className="flex gap-1.5">
+                              {SF_TEMPLATE_FILLABLE.includes(tmpl.id) && !existingShared && (
+                                <button type="button" onClick={() => setMapperFor(tmpl.id)} className="px-2.5 py-1 text-[10px] font-semibold rounded-lg bg-[var(--color-action)] text-[var(--color-action-contrast)] hover:bg-[var(--color-action-hover)] transition">
+                                  Map fields
+                                </button>
+                              )}
                               <label className="px-2.5 py-1 text-[10px] font-medium rounded-lg bg-[var(--color-bg-subtle)] hover:bg-[var(--color-bg-muted)] transition text-[var(--color-text-secondary)] cursor-pointer">
                                 Replace
                                 <input type="file" accept={SF_TEMPLATE_EXTENSION} className="hidden" onChange={e => { handleTemplateUpload(tmpl.id, e.target.files?.[0]); e.target.value = '' }} />
@@ -3394,6 +3416,17 @@ export default function Settings() {
                 <p>4. Click <strong>"Add Form"</strong> to create custom form types specific to your school</p>
               </div>
             </div>
+
+            {mapperFor && (
+              <SfTemplateMapper
+                open
+                formId={mapperFor}
+                formLabel={TEMPLATE_TYPES.find(t => t.id === mapperFor)?.label || mapperFor.toUpperCase()}
+                template={findTemplate(mapperFor)}
+                onSave={(mapping) => saveTemplateMapping(mapperFor, mapping)}
+                onClose={() => setMapperFor(null)}
+              />
+            )}
 
             {/* Add Form Modal */}
             {showAddForm && (

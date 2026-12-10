@@ -2,8 +2,9 @@ import { describe, it, expect } from 'vitest'
 import ExcelJS from 'exceljs'
 import {
   templateFileProblem, colToNumber, parseAddress, fillTemplateWorkbook, safeSheetName,
+  numberToCol, addressOf, sheetPreview, mappingProblems,
 } from '../utils/sfTemplateFill'
-import { DEFAULT_SF_MAPPINGS } from '../config/sfTemplateMappings'
+import { DEFAULT_SF_MAPPINGS, SF_MAPPING_FIELDS, SF_TEMPLATE_FILLABLE, sampleDataFor } from '../config/sfTemplateMappings'
 
 // A small template built in the test: header box, a boys list (rows 5–7) with a closing border on
 // row 7 and a merged name box B:C, a total row, a girls list (rows 9–10), and a styled footer.
@@ -143,6 +144,66 @@ describe('ready-made mappings', () => {
       expect(female.key).toBe('female')
       expect(male.endRow).toBeLessThan(female.startRow)
       for (const a of Object.values(DEFAULT_SF_MAPPINGS[id].cells)) expect(parseAddress(a), `${id} ${a}`).not.toBeNull()
+    }
+  })
+})
+
+describe('Map fields editor helpers', () => {
+  it('turns column numbers into letters and back', () => {
+    for (const [n, l] of [[1, 'A'], [26, 'Z'], [27, 'AA'], [29, 'AC'], [52, 'AZ'], [703, 'AAA']]) {
+      expect(numberToCol(n)).toBe(l)
+      expect(colToNumber(l)).toBe(n)
+    }
+    expect(addressOf(13, 29)).toBe('AC13')
+  })
+
+  it('shows a sheet as a grid, with merged boxes spanning and covered cells left out', async () => {
+    const wb = new ExcelJS.Workbook()
+    const ws = wb.addWorksheet('S')
+    ws.getCell('A1').value = 'Title'
+    ws.getCell('A1').font = { bold: true }
+    ws.mergeCells('A1:C1')
+    ws.getCell('B2').value = 42
+    ws.getColumn(2).width = 20
+    const p = sheetPreview(ws)
+    expect(p.maxRow).toBe(2)
+    expect(p.maxCol).toBe(3)
+    const first = p.rows[0].cells
+    expect(first).toHaveLength(1)                         // B1 and C1 are inside the A1:C1 box
+    expect(first[0]).toMatchObject({ c: 1, text: 'Title', colSpan: 3, bold: true })
+    expect(p.rows[1].cells.find(c => c.c === 2).text).toBe('42')
+    expect(p.colWidths[1]).toBe(20)
+  })
+
+  it('explains what stops a mapping from being saved', () => {
+    const fields = SF_MAPPING_FIELDS.sf2
+    expect(mappingProblems(DEFAULT_SF_MAPPINGS.sf2, fields)).toEqual([])
+    const bad = { lists: [
+      { key: 'male', startRow: 20, endRow: 10, columns: { name: 'B' } },
+      { key: 'female', startRow: 5, endRow: 15, columns: {} },
+    ] }
+    const p = mappingProblems(bad, fields).join(' ')
+    expect(p).toMatch(/Boys: the last row is above the first row/)
+    expect(p).toMatch(/Girls: place at least one column/)
+    expect(mappingProblems({ lists: [{ key: 'male', startRow: null, endRow: 9, columns: { name: 'B' } }] }, fields).join()).toMatch(/set the first and last row/)
+    const overlap = { lists: [
+      { key: 'male', startRow: 10, endRow: 20, columns: { name: 'B' } },
+      { key: 'female', startRow: 18, endRow: 30, columns: { name: 'B' } },
+    ] }
+    expect(mappingProblems(overlap, fields).join()).toMatch(/Boys and Girls use the same rows/)
+  })
+
+  it('every fillable form has editor fields and sample data that cover its mapping', () => {
+    for (const id of SF_TEMPLATE_FILLABLE) {
+      const fields = SF_MAPPING_FIELDS[id]
+      const sample = sampleDataFor(id)
+      expect(fields, id).toBeTruthy()
+      for (const key of Object.keys(DEFAULT_SF_MAPPINGS[id].cells)) expect(fields.cells.map(f => f.key), `${id} ${key}`).toContain(key)
+      for (const f of fields.cells) expect(sample.cells[f.key], `${id} ${f.key}`).toBeTruthy()
+      for (const l of fields.lists) {
+        expect(sample.lists[l.key].length).toBeGreaterThan(0)
+        for (const col of fields.columns) expect(col.key in sample.lists[l.key][0], `${id} ${col.key}`).toBe(true)
+      }
     }
   })
 })
