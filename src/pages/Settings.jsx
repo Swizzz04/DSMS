@@ -31,6 +31,7 @@ import { getFormTemplates, saveFormTemplates, getCustomFormTypes, saveCustomForm
 import { templateFileProblem, SF_TEMPLATE_EXTENSION } from '../utils/sfTemplateFill'
 import { SF_TEMPLATE_FILLABLE } from '../config/sfTemplateMappings'
 import SfTemplateMapper from '../components/settings/SfTemplateMapper'
+import { CUSTOM_FORM_KINDS, LIST_LAYOUTS, normaliseCustomForm, describeCustomForm, customMappingFields, mappingMatchesForm } from '../config/customForms'
 import { getWebsiteSubmissions } from '../utils/enrollmentBridge'
 import { resolveSettingsCampus, picksCampusInHeader, canEditFees, canResetFees } from '../utils/settingsCampus'
 import { frameworksInUse, changedLockedFrameworks } from '../utils/schoolYearLock'
@@ -1215,9 +1216,11 @@ export default function Settings() {
   const [customFormTypes, setCustomFormTypes] = useState(() => {
     return getCustomFormTypes()
   })
-  const [showAddForm, setShowAddForm] = useState(false)
-  const [newFormName, setNewFormName] = useState('')
-  const [newFormDesc, setNewFormDesc] = useState('')
+  // Add / edit a custom form: null = closed; { id?, label, description, kind, listLayout, needsMonth }
+  // (id is set when editing an existing form)
+  const BLANK_FORM = { label: '', description: '', kind: 'classList', listLayout: 'all', needsMonth: false }
+  const [formDraft, setFormDraft] = useState(null)
+  const [removingForm, setRemovingForm] = useState(null)   // custom form id waiting for "Remove?"
 
   // Campus-only: a template or custom form type saved with a campus belongs to that campus.
   // Ones saved before this (no campus) are shared by every campus until a campus uploads its own.
@@ -1231,18 +1234,28 @@ export default function Settings() {
     formTemplates.find(t => t.type === type && ownsRow(t)) ||
     (tplCampus ? formTemplates.find(t => t.type === type && !t.campusKey) : null) || null
 
-  const addCustomFormType = () => {
-    const name = newFormName.trim()
+  // Add a custom form, or save the settings of one (formDraft.id set). Basic Ed only for now.
+  const saveCustomFormType = () => {
+    const name = formDraft.label.trim()
     if (!name) { addToast('Please enter a form name', 'error'); return }
-    const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-+/g, '-')
-    if (TEMPLATE_TYPES.find(t => t.id === id)) { addToast('A form with this name already exists', 'error'); return }
-    const updated = [...customFormTypes, { id, label: name, description: newFormDesc.trim() || 'Custom form template', isDefault: false, ...(tplCampus ? { campusKey: tplCampus, campus: settingsCampusName } : {}) }]
+    const settings = {
+      label: name, description: formDraft.description.trim() || 'Custom form template',
+      kind: formDraft.kind, listLayout: formDraft.kind === 'classList' ? formDraft.listLayout : 'all',
+      needsMonth: !!formDraft.needsMonth, department: 'basicEd',
+    }
+    let updated
+    if (formDraft.id) {
+      updated = customFormTypes.map(t => (t.id === formDraft.id && ownsRow(t)) ? { ...t, ...settings } : t)
+    } else {
+      const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '')
+      if (!id) { addToast('Use at least one letter or number in the name', 'error'); return }
+      if (TEMPLATE_TYPES.find(t => t.id === id)) { addToast('A form with this name already exists', 'error'); return }
+      updated = [...customFormTypes, { id, isDefault: false, ...settings, ...(tplCampus ? { campusKey: tplCampus, campus: settingsCampusName } : {}) }]
+    }
     setCustomFormTypes(updated)
     saveCustomFormTypes(updated)
-    setNewFormName('')
-    setNewFormDesc('')
-    setShowAddForm(false)
-    addToast(`Form type "${name}" added`, 'success')
+    setFormDraft(null)
+    addToast(formDraft.id ? `"${name}" updated` : `Form type "${name}" added`, 'success')
   }
 
   const removeCustomFormType = (formId) => {
@@ -3337,20 +3350,23 @@ export default function Settings() {
                 <h2 className="text-lg font-bold text-[var(--color-text-primary)]">Form Templates</h2>
                 <p className="text-xs text-[var(--color-text-muted)] mt-1">Upload your school's Excel templates. When teachers export forms, the system will use these templates to produce files in your exact format.</p>
               </div>
-              <button onClick={() => setShowAddForm(true)} className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold bg-[var(--color-action)] text-[var(--color-action-contrast)] rounded-lg hover:bg-[var(--color-action-hover)] transition">
+              <button onClick={() => setFormDraft({ ...BLANK_FORM })} className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold bg-[var(--color-action)] text-[var(--color-action-contrast)] rounded-lg hover:bg-[var(--color-action-hover)] transition">
                 <Plus className="w-4 h-4" /> Add Form
               </button>
             </div>
 
             <div className="flex items-center gap-2 p-3 bg-[var(--color-info-light)] border border-[var(--color-info-border)] rounded-xl text-xs text-[var(--color-info-text)]">
               <Info className="w-4 h-4 flex-shrink-0" />
-              Templates are stored locally for now. When the backend is connected, they will be stored on the server and used automatically for all exports. Right now an uploaded template is filled in for SF2 and SF5 (click Map fields to check where each value goes); the other forms still export in the automatic format.
+              Templates are stored locally for now. When the backend is connected, they will be stored on the server and used automatically for all exports. Right now an uploaded template is filled in for SF2, SF5 and your custom forms (click Map fields to place each value); the other School Forms still export in the automatic format. A custom form appears in Teacher Forms once its file is uploaded and its fields are mapped.
             </div>
 
             <div className="grid grid-cols-1 gap-4">
               {TEMPLATE_TYPES.map(tmpl => {
                 const existing = findTemplate(tmpl.id)
                 const existingShared = !!existing && isSharedRow(existing)
+                const isCustom = !tmpl.isDefault
+                const canMap = SF_TEMPLATE_FILLABLE.includes(tmpl.id) || isCustom
+                const customMapped = isCustom && !!existing && mappingMatchesForm(existing.mapping, tmpl)
                 return (
                   <div key={tmpl.id} className="card p-5">
                     <div className="flex items-start gap-4">
@@ -3365,6 +3381,7 @@ export default function Settings() {
                           {!tmpl.isDefault && <span className="px-1.5 py-0.5 text-[8px] font-semibold rounded-full bg-[var(--color-info-light)] text-[var(--color-info-text)] uppercase tracking-wider">Custom</span>}
                         </div>
                         <p className="text-xs text-[var(--color-text-muted)] mt-0.5">{tmpl.description}</p>
+                        {isCustom && <p className="text-[10px] text-[var(--color-text-muted)] mt-0.5">{describeCustomForm(tmpl)}</p>}
 
                         {existing ? (
                           <div className="mt-3 flex items-center gap-3 p-3 bg-[var(--color-success-light)] border border-[var(--color-success-border)] rounded-lg">
@@ -3374,10 +3391,11 @@ export default function Settings() {
                               <p className="text-[10px] text-[var(--color-success-text)] opacity-70">
                                 {(existing.fileSize / 1024).toFixed(1)} KB · Uploaded {new Date(existing.uploadedAt).toLocaleDateString()} by {existing.uploadedBy}
                                 {SF_TEMPLATE_FILLABLE.includes(tmpl.id) && <> · {existing.mapping ? 'Custom mapping' : 'Ready-made DepEd mapping'}</>}
+                                {isCustom && <> · {customMapped ? 'Mapped, ready in Teacher Forms' : 'Not mapped yet: teachers cannot export it until you map its fields'}</>}
                               </p>
                             </div>
                             <div className="flex gap-1.5">
-                              {SF_TEMPLATE_FILLABLE.includes(tmpl.id) && !existingShared && (
+                              {canMap && !existingShared && (
                                 <button type="button" onClick={() => setMapperFor(tmpl.id)} className="px-2.5 py-1 text-[10px] font-semibold rounded-lg bg-[var(--color-action)] text-[var(--color-action-contrast)] hover:bg-[var(--color-action-hover)] transition">
                                   Map fields
                                 </button>
@@ -3404,10 +3422,16 @@ export default function Settings() {
                         )}
                       </div>
                       {/* Delete button for custom forms only */}
-                      {!tmpl.isDefault && !isSharedRow(tmpl) && (
-                        <button onClick={() => removeCustomFormType(tmpl.id)} className="p-1.5 rounded-lg hover:bg-[var(--color-error-light)] text-[var(--color-text-muted)] hover:text-[var(--color-error-text)] transition" title="Remove this form type">
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                      {isCustom && !isSharedRow(tmpl) && (
+                        <div className="flex flex-col sm:flex-row gap-1">
+                          <button onClick={() => { const f = normaliseCustomForm(tmpl); setFormDraft({ id: f.id, label: f.label, description: f.description || '', kind: f.kind, listLayout: f.listLayout, needsMonth: f.needsMonth }) }}
+                            className="px-2 py-1.5 rounded-lg text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] transition" title="Change this form's settings">
+                            Edit
+                          </button>
+                          <button onClick={() => setRemovingForm(tmpl.id)} className="p-1.5 rounded-lg hover:bg-[var(--color-error-light)] text-[var(--color-text-muted)] hover:text-[var(--color-error-text)] transition" title="Remove this form type" aria-label={`Remove ${tmpl.label}`}>
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -3421,7 +3445,7 @@ export default function Settings() {
                 <p>1. Upload your school's existing Excel file as a template (e.g. your e-Class Record format)</p>
                 <p>2. When the backend is connected, the system will read your template's layout, colors, and formatting</p>
                 <p>3. When a teacher exports, the system fills your template with student data — preserving your exact design</p>
-                <p>4. Click <strong>"Add Form"</strong> to create custom form types specific to your school</p>
+                <p>4. Click <strong>"Add Form"</strong> to create custom form types specific to your school, upload its Excel file, then click <strong>Map fields</strong> to place each value. Teachers can then export it from Teacher Forms.</p>
               </div>
             </div>
 
@@ -3431,34 +3455,63 @@ export default function Settings() {
                 formId={mapperFor}
                 formLabel={TEMPLATE_TYPES.find(t => t.id === mapperFor)?.label || mapperFor.toUpperCase()}
                 template={findTemplate(mapperFor)}
+                fields={(() => { const c = TEMPLATE_TYPES.find(t => t.id === mapperFor && !t.isDefault); return c ? customMappingFields(c) : undefined })()}
                 onSave={(mapping) => saveTemplateMapping(mapperFor, mapping)}
                 onClose={() => setMapperFor(null)}
               />
             )}
 
-            {/* Add Form Modal */}
-            {showAddForm && (
-              <ModalPortal><div className="modal-backdrop"><div className="modal-panel" style={{ maxWidth: '28rem' }}>
+            {/* Add / edit custom form */}
+            {formDraft && (
+              <ModalPortal onClose={() => setFormDraft(null)}><div className="modal-backdrop"><div className="modal-panel" style={{ maxWidth: '30rem' }}>
                 <div className="flex items-center justify-between p-4 border-b border-[var(--color-border)]">
-                  <h3 className="text-sm font-bold text-[var(--color-text-primary)]">Add Custom Form</h3>
-                  <button onClick={() => { setShowAddForm(false); setNewFormName(''); setNewFormDesc('') }} className="p-1.5 rounded-lg hover:bg-[var(--color-bg-subtle)] transition"><X className="w-4 h-4 text-[var(--color-text-muted)]" /></button>
+                  <h3 className="text-sm font-bold text-[var(--color-text-primary)]">{formDraft.id ? 'Edit custom form' : 'Add custom form'}</h3>
+                  <button onClick={() => setFormDraft(null)} aria-label="Close" className="p-1.5 rounded-lg hover:bg-[var(--color-bg-subtle)] transition"><X className="w-4 h-4 text-[var(--color-text-muted)]" /></button>
                 </div>
                 <div className="p-4 space-y-4">
                   <div>
-                    <label className="form-label">Form Name</label>
-                    <input type="text" value={newFormName} onChange={e => setNewFormName(e.target.value)} placeholder="e.g. Class Observation Form" className="w-full px-3 py-2.5 text-sm border border-[var(--color-border)] rounded-xl bg-[var(--color-bg-subtle)] text-[var(--color-text-primary)] outline-none focus:ring-2 focus:ring-primary transition" />
+                    <label className="form-label" htmlFor="cf-name">Form name</label>
+                    <input id="cf-name" type="text" value={formDraft.label} onChange={e => setFormDraft(d => ({ ...d, label: e.target.value }))} placeholder="e.g. Learner Information Sheet" className="w-full px-3 py-2.5 text-sm border border-[var(--color-border)] rounded-xl bg-[var(--color-bg-subtle)] text-[var(--color-text-primary)] outline-none focus:ring-2 focus:ring-primary transition" />
                   </div>
                   <div>
-                    <label className="form-label">Description</label>
-                    <input type="text" value={newFormDesc} onChange={e => setNewFormDesc(e.target.value)} placeholder="e.g. Teacher evaluation form used during class visits" className="w-full px-3 py-2.5 text-sm border border-[var(--color-border)] rounded-xl bg-[var(--color-bg-subtle)] text-[var(--color-text-primary)] outline-none focus:ring-2 focus:ring-primary transition" />
+                    <label className="form-label" htmlFor="cf-desc">Description</label>
+                    <input id="cf-desc" type="text" value={formDraft.description} onChange={e => setFormDraft(d => ({ ...d, description: e.target.value }))} placeholder="e.g. One page per learner kept by the adviser" className="w-full px-3 py-2.5 text-sm border border-[var(--color-border)] rounded-xl bg-[var(--color-bg-subtle)] text-[var(--color-text-primary)] outline-none focus:ring-2 focus:ring-primary transition" />
                   </div>
+                  <div>
+                    <p className="form-label">Kind</p>
+                    <GroupedSelect hideAll value={formDraft.kind} onChange={v => setFormDraft(d => ({ ...d, kind: v }))} options={CUSTOM_FORM_KINDS} />
+                  </div>
+                  {formDraft.kind === 'classList' && (
+                    <div>
+                      <p className="form-label">Learners on the sheet</p>
+                      <GroupedSelect hideAll value={formDraft.listLayout} onChange={v => setFormDraft(d => ({ ...d, listLayout: v }))} options={LIST_LAYOUTS} />
+                    </div>
+                  )}
+                  <label className="flex items-start gap-2.5 text-sm text-[var(--color-text-primary)] cursor-pointer">
+                    <input type="checkbox" checked={formDraft.needsMonth} onChange={e => setFormDraft(d => ({ ...d, needsMonth: e.target.checked }))} className="w-4 h-4 mt-0.5 accent-[var(--color-action)]" />
+                    <span>Exported per month<span className="block text-xs text-[var(--color-text-muted)]">Teacher Forms asks for a month, and the month's attendance can be placed on it.</span></span>
+                  </label>
+                  <p className="text-xs text-[var(--color-text-muted)]">
+                    For: <strong className="text-[var(--color-text-secondary)]">Basic Ed</strong> (shown in Teacher Forms).
+                    {formDraft.id && ' Changing the kind or the learner lists means its fields must be mapped again.'}
+                  </p>
                 </div>
                 <div className="flex justify-end gap-2 p-4 border-t border-[var(--color-border)]">
-                  <button onClick={() => { setShowAddForm(false); setNewFormName(''); setNewFormDesc('') }} className="btn-cancel">Cancel</button>
-                  <button onClick={addCustomFormType} className="btn-action flex items-center gap-1.5"><Plus className="w-4 h-4" /> Add Form</button>
+                  <button onClick={() => setFormDraft(null)} className="btn-cancel sm:flex-none">Cancel</button>
+                  <button onClick={saveCustomFormType} className="btn-action sm:flex-none flex items-center gap-1.5">{formDraft.id ? <><Save className="w-4 h-4" /> Save</> : <><Plus className="w-4 h-4" /> Add Form</>}</button>
                 </div>
               </div></div></ModalPortal>
             )}
+
+            <ConfirmDialog
+              open={!!removingForm}
+              title="Remove this form?"
+              message={removingForm ? `${TEMPLATE_TYPES.find(t => t.id === removingForm)?.label || 'This form'} and this campus's uploaded file and mapping for it are removed. Teachers can no longer export it.` : ''}
+              confirmLabel="Remove"
+              danger
+              onConfirm={() => { const id = removingForm; setRemovingForm(null); if (id) removeCustomFormType(id) }}
+              onCancel={() => setRemovingForm(null)}
+            />
           </div>
         )}
 

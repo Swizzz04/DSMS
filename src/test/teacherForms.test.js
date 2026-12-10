@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { normaliseStudent, normaliseSex, buildSF1Data } from '../utils/teacherFormsBridge'
 
 // The three shapes a student can arrive in
@@ -80,5 +80,40 @@ describe('SF9 wording follows the school year setting', () => {
     expect(getPeriodTypeForSchoolYear('2025-2026', '')).toBe('quarterly')
     expect(getPeriodTypeForSchoolYear('1999-2000', '')).toBe('quarterly')   // unknown year: quarterly
     localStorage.removeItem('almirene_app_config')
+  })
+})
+
+// ── A teacher sees only their own classes ─────────────────────────────────────
+import { getTeacherSections } from '../utils/teacherFormsBridge'
+
+describe('getTeacherSections', () => {
+  const SY = '2026-2027'
+  const sec = (id, name) => ({ id, defaultName: name, displayName: name, studentCount: 5 })
+  beforeEach(() => {
+    localStorage.clear()
+    localStorage.setItem('almirene_subject_loads', JSON.stringify({ Carcar: { [SY]: {
+      basicEdSections: { 'Grade 7': [sec('a', 'Grade 7-A'), sec('b', 'Grade 7-B')], 'Grade 8': [sec('c', 'Grade 8-A')], 'Grade 9': [sec('d', 'Emerald')] },
+      basicEdLoads: [
+        { gradeLevel: 'Grade 7', subject: 'Math', teacherId: 't1', teacherName: 'Ana' },
+        { gradeLevel: 'Grade 8', subject: 'Math', teacherId: 't2', teacherName: 'Ben' },
+      ],
+      basicEdAdvisers: [{ sectionId: 'd', gradeLevel: 'Grade 9', teacherId: 't1', teacherName: 'Ana' }],
+    } } }))
+  })
+  it('every section of a grade the teacher has a load in, plus the class they advise', () => {
+    expect(getTeacherSections('Carcar', SY, { id: 't1' })).toEqual([
+      { gradeLevel: 'Grade 7', section: 'Grade 7-A' }, { gradeLevel: 'Grade 7', section: 'Grade 7-B' },
+      { gradeLevel: 'Grade 9', section: 'Emerald' },
+    ])
+  })
+  it('matches by name when the load has no id', () => {
+    expect(getTeacherSections('Carcar', SY, { id: 'x', name: 'Ben' })).toEqual([{ gradeLevel: 'Grade 8', section: 'Grade 8-A' }])
+  })
+  it('a teacher with no load and no advisory gets nothing, not every section', () => {
+    expect(getTeacherSections('Carcar', SY, { id: 'nobody', name: 'Nobody' })).toEqual([])
+  })
+  it('another school year or campus gives nothing', () => {
+    expect(getTeacherSections('Carcar', '2025-2026', { id: 't1' })).toEqual([])
+    expect(getTeacherSections('Talisay', SY, { id: 't1' })).toEqual([])
   })
 })

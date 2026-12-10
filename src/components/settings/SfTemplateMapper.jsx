@@ -8,6 +8,11 @@
  *
  * Saved as `mapping` on the template (see src/utils/sfTemplateFill.js for its shape); a new upload
  * starts again from the ready-made mapping for the DepEd layout.
+ *
+ * Custom forms (config/customForms.js) pass `fields` themselves and have no ready-made mapping:
+ *   - a class list form has one list (Learners) or two (Boys, Girls);
+ *   - a "one per learner" form has no list: class and learner values go in cells on the one sheet,
+ *     which is copied for every learner when exported.
  */
 import { useEffect, useMemo, useState } from 'react'
 import { X, MousePointerClick, Eye, Grid3x3, RotateCcw, Save, AlertTriangle, Loader2, Trash2 } from 'lucide-react'
@@ -23,10 +28,11 @@ import {
 const clone = (x) => JSON.parse(JSON.stringify(x || {}))
 
 // Working copy: every list the form has, all sharing one set of columns
-function startMapping(formId, saved) {
-  const fields = SF_MAPPING_FIELDS[formId]
-  const base = clone(saved || DEFAULT_SF_MAPPINGS[formId])
+function startMapping(formId, saved, fields) {
+  const base = clone(saved || DEFAULT_SF_MAPPINGS[formId] || {})
   base.cells = base.cells || {}
+  if (fields.perLearner) { base.perLearner = true; base.lists = []; return base }
+  delete base.perLearner
   const columns = base.lists?.[0]?.columns || {}
   base.lists = fields.lists.map(l => {
     const had = (base.lists || []).find(x => x.key === l.key) || {}
@@ -146,9 +152,15 @@ const LIST_STYLE = [
   { headClass: 'bg-[var(--color-success-light)] text-[var(--color-success-text)]', cellClass: 'bg-[var(--color-success-light)] text-[var(--color-text-primary)]' },
 ]
 
-export default function SfTemplateMapper({ open, formId, formLabel, template, onSave, onClose }) {
-  const fields = SF_MAPPING_FIELDS[formId]
-  const initial = useMemo(() => (fields ? startMapping(formId, template?.mapping) : null), [formId, template, fields])
+export default function SfTemplateMapper({ open, formId, formLabel, template, onSave, onClose, fields: fieldsProp }) {
+  const fields = fieldsProp || SF_MAPPING_FIELDS[formId]
+  const hasReadyMade = !!DEFAULT_SF_MAPPINGS[formId]
+  const perLearner = !!fields?.perLearner
+  // A saved mapping made for other settings (the form's kind changed since) is not reused
+  const savedFits = (m) => !m || (!!m.perLearner === perLearner)
+  // Keyed on the fields' content: a parent may pass a new but equal object on every render
+  const fieldsKey = JSON.stringify(fields || null)
+  const initial = useMemo(() => (fields ? startMapping(formId, savedFits(template?.mapping) ? template?.mapping : null, fields) : null), [formId, template, fieldsKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const [mapping, setMapping] = useState(initial)
   const [workbook, setWorkbook] = useState(null)
   const [ExcelJS, setExcelJS] = useState(null)
@@ -187,8 +199,13 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
     if (view !== 'sample' || !template?.fileData || !ExcelJS || !mapping) return
     let alive = true
     setSamplePreview(null)
-    fillTemplateWorkbook(template.fileData, mapping, sampleDataFor(FORM_FIELD_LIBRARY), ExcelJS)
-      .then(({ workbook: filled }) => { if (alive) setSamplePreview(sheetPreview(pickSheet(filled, mapping.sheet))) })
+    const sample = sampleDataFor(FORM_FIELD_LIBRARY)
+    // One per learner: the first made-up learner's copy is shown
+    const data = mapping.perLearner
+      ? sample.lists.all.slice(0, 2).map(l => ({ sheetName: l.name, cells: { ...sample.cells, ...l } }))
+      : sample
+    fillTemplateWorkbook(template.fileData, mapping, data, ExcelJS)
+      .then(({ workbook: filled }) => { if (alive) setSamplePreview(sheetPreview(mapping.perLearner ? filled.worksheets[0] : pickSheet(filled, mapping.sheet))) })
       .catch(() => { if (alive) setError('The sample could not be filled with this mapping.') })
     return () => { alive = false }
   }, [view, template, ExcelJS, mapping])
@@ -274,13 +291,17 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
                 </div>
               )}
               <section>
-                <p className="form-label mb-1">Header values</p>
+                <p className="form-label mb-1">{perLearner ? "Values on each learner's sheet" : 'Header values'}</p>
                 {inLibraryOrder(Object.keys(mapping.cells)).map(key => (
                   <PlaceRow key={key} label={formFieldLabel(key)} value={mapping.cells[key]} active={isActive('cell', key)}
                     onPick={() => toggle('cell', key)} onType={v => setCell(key, v)} onClear={() => setCell(key, '')} onRemove={() => removeCell(key)} />
                 ))}
-                <AddField scope="header" placed={Object.keys(mapping.cells)} label="Add a header value…"
+                <AddField scope="header" placed={Object.keys(mapping.cells)} label={perLearner ? 'Add a school or class value…' : 'Add a header value…'}
                   onAdd={key => { setCell(key, ''); setView('map'); setTarget({ type: 'cell', key }) }} />
+                {perLearner && (
+                  <AddField scope="learner" placed={Object.keys(mapping.cells)} label="Add a learner value…"
+                    onAdd={key => { setCell(key, ''); setView('map'); setTarget({ type: 'cell', key }) }} />
+                )}
               </section>
               {mapping.lists.map((l, i) => (
                 <section key={l.key}>
@@ -293,7 +314,7 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
                     onPick={() => toggle('end', l.key)} onType={v => setRow(l.key, 'endRow', v)} onClear={() => setRow(l.key, 'endRow', null)} />
                 </section>
               ))}
-              <section>
+              {!perLearner && <section>
                 <p className="form-label mb-1">Columns ({fields.lists.map(l => l.label).join(' and ')})</p>
                 {inLibraryOrder(Object.keys(columns)).map(key => (
                   <PlaceRow key={key} kind="col" label={formFieldLabel(key)} value={columns[key]} active={isActive('col', key)}
@@ -301,9 +322,11 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
                 ))}
                 <AddField scope="learner" placed={Object.keys(columns)} label="Add a column…"
                   onAdd={key => { setColumn(key, ''); setView('map'); setTarget({ type: 'col', key }) }} />
-              </section>
+              </section>}
               <p className="text-[10px] text-[var(--color-text-muted)] leading-snug">
-                When a class has more learners than the rows here, rows are added inside the list, styled like it. Values left out are not filled.
+                {perLearner
+                  ? "When exported, this sheet is copied once for every learner in the section and each copy is named after the learner. Values left out are not filled."
+                  : 'When a class has more learners than the rows here, rows are added inside the list, styled like it. Values left out are not filled.'}
               </p>
             </div>
 
@@ -347,9 +370,11 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
                 </p>
               )}
             </div>
-            <button type="button" onClick={() => setConfirm('reset')} className="px-3 py-2 text-xs font-medium rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] flex items-center gap-1.5">
-              <RotateCcw className="w-3.5 h-3.5" /> Use ready-made mapping
-            </button>
+            {hasReadyMade && (
+              <button type="button" onClick={() => setConfirm('reset')} className="px-3 py-2 text-xs font-medium rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] flex items-center gap-1.5">
+                <RotateCcw className="w-3.5 h-3.5" /> Use ready-made mapping
+              </button>
+            )}
             <button type="button" onClick={close} className="btn-cancel sm:flex-none">Cancel</button>
             <button type="button" onClick={save} disabled={problems.length > 0} className="btn-action sm:flex-none flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:pointer-events-none">
               <Save className="w-4 h-4" /> Save mapping
@@ -363,7 +388,7 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
         title="Use the ready-made mapping?"
         message={`Every field goes back to where it sits on the DepEd ${formLabel} layout. Nothing is saved until you click Save mapping.`}
         confirmLabel="Use ready-made"
-        onConfirm={() => { setMapping(startMapping(formId, null)); setConfirm(null) }}
+        onConfirm={() => { setMapping(startMapping(formId, null, fields)); setConfirm(null) }}
         onCancel={() => setConfirm(null)}
       />
       <ConfirmDialog

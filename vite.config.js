@@ -19,13 +19,20 @@ export default defineConfig({
     ],
   },
   build: {
-    // Split heavy libraries into separate chunks
+    // ExcelJS (~940 kB) is the only chunk over Vite's 500 kB note. It is downloaded only when someone
+    // exports or fills a form template (dynamic import in utils/sfTemplateFill.js), never at sign-in,
+    // so the note is raised to 1000 kB. Anything that would load at start-up still stays far below it.
+    chunkSizeWarningLimit: 1000,
     rollupOptions: {
       output: {
-        manualChunks: {
-          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
-          'vendor-charts': ['chart.js', 'react-chartjs-2'],
-          'vendor-xlsx': ['xlsx'],
+        // Libraries in their own files, so a new version of the app does not make browsers download
+        // React again. A function (not a list): the list form left react-dom inside the app's own file.
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined
+          if (/node_modules\/(react|react-dom|scheduler|react-router|react-router-dom)\//.test(id)) return 'vendor-react'
+          if (/node_modules\/(chart\.js|react-chartjs-2|@kurkle)\//.test(id)) return 'vendor-charts'
+          if (/node_modules\/xlsx\//.test(id)) return 'vendor-xlsx'
+          return undefined
         },
       },
     },
