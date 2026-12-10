@@ -22,7 +22,8 @@ export const FORM_TYPES = [
   { id:'sf2',  label:'School Form 2 (SF2)',  description:'Daily Attendance Report of Learners — per month',              icon:'Calendar',   color:'blue',   needsMonth:true,  templateKey:'sf2'  },
   { id:'sf5',  label:'School Form 5 (SF5)',  description:'Report on Promotion and Learning Progress & Achievement',      icon:'TrendingUp', color:'green',  needsMonth:false, templateKey:'sf5'  },
   { id:'sf8',  label:'School Form 8 (SF8)',  description:'Learner Basic Health and Nutrition Report',                    icon:'Heart',      color:'pink',   needsMonth:false, templateKey:'sf8'  },
-  { id:'sf9',  label:'School Form 9 (SF9)',  description:"Learner's Progress Report Card — quarterly grades per subject", icon:'FileText',   color:'purple', needsMonth:false, templateKey:'sf9'  },
+  { id:'sf9',  label:'School Form 9 (SF9)',  description:"Learner's Progress Report Card — grades per subject",
+    descriptionFor: (periodType) => `Learner's Progress Report Card — ${periodType === 'trimester' ? 'term' : 'quarterly'} grades per subject`, icon:'FileText',   color:'purple', needsMonth:false, templateKey:'sf9'  },
   { id:'sf10', label:'School Form 10 (SF10)',description:"Learner's Permanent Academic Record",                           icon:'Archive',    color:'orange', needsMonth:false, templateKey:'sf10' },
 ]
 
@@ -59,10 +60,19 @@ function getSchoolInfo(campusKey) {
  * (e.g. exporting for a year not yet in that campus's list). The list is the campus's own.
  */
 function getPeriodIdsForSchoolYear(schoolYear, campusKey) {
-  const syConfig = readCampusSchoolYears(campusKey).find(y => y.year === schoolYear)
-  const periodType = syConfig?.gradingPeriodType || 'quarterly'
-  const periods = GRADING_PERIODS[periodType] || GRADING_PERIODS.quarterly
+  const periods = GRADING_PERIODS[getPeriodTypeForSchoolYear(schoolYear, campusKey)] || GRADING_PERIODS.quarterly
   return periods.map(p => p.id)
+}
+
+/** 'quarterly' or 'trimester' (three terms), as set for that school year in Settings → School Year. */
+export function getPeriodTypeForSchoolYear(schoolYear, campusKey) {
+  const syConfig = readCampusSchoolYears(campusKey).find(y => y.year === schoolYear)
+  return syConfig?.gradingPeriodType === 'trimester' ? 'trimester' : 'quarterly'
+}
+
+/** A form's description for that school year: SF9 says term or quarterly grades to match the setting. */
+export function describeForm(form, periodType) {
+  return typeof form.descriptionFor === 'function' ? form.descriptionFor(periodType) : form.description
 }
 
 /**
