@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { useAuth }      from '../context/AuthContext'
 import { useAppConfig } from '../context/AppConfigContext'
+import { useCampusFilter } from '../context/CampusFilterContext'
 import GroupedSelect    from '../components/GroupedSelect'
 import { PageSkeleton, useToast, ToastContainer } from '../components/UIComponents'
 import {
@@ -248,9 +249,21 @@ export default function TeacherForms() {
   const [exporting,  setExporting]  = useState(null)   // formId being exported
   const [previewing, setPreviewing] = useState(null)   // formId being previewed
 
-  // Filters — campus comes from user header, no manual override needed
-  const userCampus = user?.campus || campuses?.[0]?.name || ''
+  // Campus: a campus user works in their own campus (locked). A school-wide user (Tech Admin, Admin)
+  // follows the header Campus menu, which holds a campus KEY; the forms work with the campus name.
+  // '' = no campus chosen yet: the page asks for one.
+  const { campusFilter = 'all' } = useCampusFilter()
+  const ownCampus    = user?.campus && user.campus !== 'all' ? user.campus : ''
+  const headerCampus = campuses?.find(c => c.key === campusFilter)?.name || ''
+  const userCampus   = ownCampus || headerCampus
   const [selectedSY,      setSelectedSY]      = useState(currentSchoolYear || '2025-2026')
+  // Each campus keeps its own school years: switching campus moves to that campus's current year
+  useEffect(() => {
+    if (!userCampus) return
+    const years = getSchoolYearsForCampusName(userCampus)
+    if (!years.length || years.some(y => y.year === selectedSY)) return
+    setSelectedSY((years.find(y => y.isCurrent) || years[0]).year)
+  }, [userCampus]) // eslint-disable-line react-hooks/exhaustive-deps -- only when the campus changes
   // Quarterly or three terms, as set for the selected school year (SF9's wording follows it)
   const periodType = useMemo(() => getPeriodTypeForSchoolYear(selectedSY, userCampus), [selectedSY, userCampus])
   const [selectedGrade,   setSelectedGrade]   = useState('')
@@ -260,6 +273,7 @@ export default function TeacherForms() {
   // Sections from THIS teacher's subject load assignments only
   const [sections, setSections] = useState([])
   useEffect(() => {
+    if (!userCampus) { setSections([]); setSelectedGrade(''); setSelectedSection(''); return }
     const teacherSections = getTeacherSections(userCampus, selectedSY, user?.id || user?.email)
     setSections(teacherSections)
     // Auto-select first section if only one
@@ -341,7 +355,7 @@ export default function TeacherForms() {
 
   // Select options
   // The school years of this teacher's own campus (each campus keeps its own list)
-  const campusYears    = getSchoolYearsForCampusName(userCampus).map(y => y.year).sort().reverse()
+  const campusYears    = userCampus ? getSchoolYearsForCampusName(userCampus).map(y => y.year).sort().reverse() : []
   const syOptions      = (campusYears.includes(selectedSY) ? campusYears : [selectedSY, ...campusYears]).map(y => ({ value: y, label: y }))
   const gradeOptions   = gradeLevels.map(g => ({ value: g, label: g }))
   const sectionOptions = filteredSections.map(s => ({
@@ -349,7 +363,7 @@ export default function TeacherForms() {
     label: s.section ? `${s.section} (${s.gradeLevel})` : s.gradeLevel,
   }))
   const monthOptions   = MONTHS.map(m => ({ value: m, label: m }))
-  const canExport = selectedGrade && selectedSection
+  const canExport = !!(userCampus && selectedGrade && selectedSection)
 
   return (
     <div className="page-enter space-y-5 p-1">
@@ -369,35 +383,58 @@ export default function TeacherForms() {
         {/* Campus is auto-set from your account — shown as info only */}
         <div className="flex items-center gap-2 mb-3 px-1">
           <span className="text-xs text-[var(--color-text-muted)]">Campus:</span>
-          <span className="text-xs font-semibold text-[var(--color-text-primary)]">{userCampus}</span>
+          <span className="text-xs font-semibold text-[var(--color-text-primary)]">{userCampus || 'None chosen'}</span>
         </div>
+        {!userCampus && (
+          <p className="mb-3 px-1 text-xs text-[var(--color-text-secondary)] flex items-center gap-1.5" role="status">
+            <Info className="w-3.5 h-3.5 shrink-0" /> Choose a campus from the Campus menu at the top of the page to see its sections.
+          </p>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <GroupedSelect
-            value={selectedSY}
-            onChange={v => setSelectedSY(v)}
-            options={[{ group: 'School Year', items: syOptions }]}
-            label="School Year"
-          />
-          <GroupedSelect
-            value={selectedGrade}
-            onChange={v => { setSelectedGrade(v); setSelectedSection('') }}
-            options={[{ group: 'Grade Level', items: gradeOptions }]}
-            label="Grade Level"
-            allLabel={sections.length === 0 ? 'No assignments found' : 'Select grade level'}
-          />
-          <GroupedSelect
-            value={selectedSection}
-            onChange={setSelectedSection}
-            options={[{ group: 'Section', items: sectionOptions }]}
-            label="Section"
-            allLabel={!selectedGrade ? 'Select grade first' : 'Select section'}
-          />
-          <GroupedSelect
-            value={selectedMonth}
-            onChange={setSelectedMonth}
-            options={[{ group: 'Month', items: monthOptions }]}
-            label="Month (SF2 only)"
-          />
+          {/* GroupedSelect takes a flat { value, label } list. hideAll: no "All" row (choosing it
+              used to set the grade to 'all' and turn Export on) and no × — an empty grade or
+              section shows its placeholder; the school year and month always keep a value. */}
+          <div>
+            <p className="form-label mb-1">School Year</p>
+            <GroupedSelect
+              hideAll
+              value={selectedSY}
+              onChange={v => { if (v && v !== 'all') setSelectedSY(v) }}
+              options={syOptions}
+              disabled={!userCampus}
+            />
+          </div>
+          <div>
+            <p className="form-label mb-1">Grade Level</p>
+            <GroupedSelect
+              hideAll
+              value={selectedGrade || 'all'}
+              onChange={v => { setSelectedGrade(v === 'all' ? '' : v); setSelectedSection('') }}
+              options={gradeOptions}
+              placeholder={!userCampus ? 'Choose a campus first' : sections.length === 0 ? 'No sections found' : 'Select grade level'}
+              disabled={!userCampus || sections.length === 0}
+            />
+          </div>
+          <div>
+            <p className="form-label mb-1">Section</p>
+            <GroupedSelect
+              hideAll
+              value={selectedSection || 'all'}
+              onChange={v => setSelectedSection(v === 'all' ? '' : v)}
+              options={sectionOptions}
+              placeholder={!selectedGrade ? 'Select grade first' : 'Select section'}
+              disabled={!selectedGrade}
+            />
+          </div>
+          <div>
+            <p className="form-label mb-1">Month <span className="font-normal normal-case">(SF2 only)</span></p>
+            <GroupedSelect
+              hideAll
+              value={selectedMonth}
+              onChange={v => { if (v && v !== 'all') setSelectedMonth(v) }}
+              options={monthOptions}
+            />
+          </div>
         </div>
         <p className="mt-2 text-xs text-[var(--color-text-muted)]">
           <Info className="inline w-3 h-3 mr-1" />
