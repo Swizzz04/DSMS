@@ -1,0 +1,148 @@
+import { describe, it, expect } from 'vitest'
+import ExcelJS from 'exceljs'
+import {
+  templateFileProblem, colToNumber, parseAddress, fillTemplateWorkbook, safeSheetName,
+} from '../utils/sfTemplateFill'
+import { DEFAULT_SF_MAPPINGS } from '../config/sfTemplateMappings'
+
+// A small template built in the test: header box, a boys list (rows 5–7) with a closing border on
+// row 7 and a merged name box B:C, a total row, a girls list (rows 9–10), and a styled footer.
+async function makeTemplate() {
+  const wb = new ExcelJS.Workbook()
+  const ws = wb.addWorksheet('Form')
+  ws.getCell('A1').value = 'School Form'
+  ws.getCell('A1').font = { bold: true, size: 14 }
+  ws.mergeCells('B2:D2')                                   // school name box
+  ws.getCell('A2').value = 'School'
+  const thin = { style: 'thin' }
+  for (let r = 5; r <= 10; r++) {
+    if (r === 8) continue
+    ws.mergeCells(`B${r}:C${r}`)
+    for (const c of ['A', 'B', 'D']) ws.getCell(`${c}${r}`).border = { top: thin, left: thin, right: thin, bottom: r === 7 ? { style: 'thick' } : thin }
+  }
+  ws.getCell('B5').value = 'SAMPLE NAME'                   // sample data a template may carry
+  ws.getCell('A8').value = 'TOTAL MALE'
+  ws.getCell('A12').value = 'Prepared by'
+  ws.getCell('A12').font = { italic: true }
+  ws.columns = [{ width: 6 }, { width: 20 }, { width: 10 }, { width: 8 }]
+  const buffer = await wb.xlsx.writeBuffer()
+  return 'data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,' + Buffer.from(buffer).toString('base64')
+}
+
+const MAPPING = {
+  cells: { schoolName: 'B2' },
+  lists: [
+    { key: 'male', startRow: 5, endRow: 7, columns: { no: 'A', name: 'B', absent: 'D' } },
+    { key: 'female', startRow: 9, endRow: 10, columns: { no: 'A', name: 'B', absent: 'D' } },
+  ],
+}
+const learners = (n, prefix) => Array.from({ length: n }, (_, i) => ({ no: i + 1, name: `${prefix} ${i + 1}`, absent: i }))
+
+// Written then read back, as Excel would open it
+async function roundTrip(wb) {
+  const out = new ExcelJS.Workbook()
+  await out.xlsx.load(await wb.xlsx.writeBuffer())
+  return out
+}
+
+describe('template files', () => {
+  it('accepts .xlsx and explains .xls', () => {
+    expect(templateFileProblem({ name: 'SF2.xlsx' })).toBeNull()
+    expect(templateFileProblem({ name: 'Forms.XLS' })).toMatch(/Save As/)
+    expect(templateFileProblem({ name: 'form.pdf' })).toMatch(/\.xlsx/)
+  })
+
+  it('reads cell addresses', () => {
+    expect(colToNumber('A')).toBe(1)
+    expect(colToNumber('AC')).toBe(29)
+    expect(parseAddress('ac13')).toEqual({ col: 29, row: 13 })
+    expect(parseAddress('13A')).toBeNull()
+  })
+})
+
+describe('filling a template', () => {
+  it('fills cells and lists, and clears sample data', async () => {
+    const tpl = await makeTemplate()
+    const { workbook, rowsAdded } = await fillTemplateWorkbook(tpl, MAPPING, {
+      cells: { schoolName: 'Test Academy' },
+      lists: { male: learners(2, 'BOY'), female: learners(1, 'GIRL') },
+    }, ExcelJS)
+    const ws = (await roundTrip(workbook)).getWorksheet('Form')
+    expect(rowsAdded).toBe(0)
+    expect(ws.getCell('B2').value).toBe('Test Academy')
+    expect(ws.getCell('B5').value).toBe('BOY 1')           // the sample name is replaced
+    expect(ws.getCell('B6').value).toBe('BOY 2')
+    expect(ws.getCell('B7').value).toBeNull()              // unused rows are emptied
+    expect(ws.getCell('B9').value).toBe('GIRL 1')
+    expect(ws.getCell('A1').font.bold).toBe(true)         // formatting kept
+    expect(ws.getColumn(2).width).toBe(20)
+  })
+
+  it('adds rows when a list overflows, keeping borders and merged boxes, and moves the rest down', async () => {
+    const tpl = await makeTemplate()
+    const { workbook, rowsAdded } = await fillTemplateWorkbook(tpl, MAPPING, {
+      cells: {}, lists: { male: learners(6, 'BOY'), female: learners(2, 'GIRL') },
+    }, ExcelJS)
+    const ws = (await roundTrip(workbook)).getWorksheet('Form')
+    expect(rowsAdded).toBe(3)                               // 6 boys in 3 rows
+    for (let i = 0; i < 6; i++) expect(ws.getCell(`B${5 + i}`).value).toBe(`BOY ${i + 1}`)
+    expect(ws.getCell('A11').value).toBe('TOTAL MALE')       // was row 8
+    expect(ws.getCell('B12').value).toBe('GIRL 1')           // girls' list moved from row 9
+    expect(ws.getCell('A15').value).toBe('Prepared by')      // footer moved from row 12
+    expect(ws.getCell('A15').font.italic).toBe(true)
+    // the new rows are styled like a middle row; the list's last row keeps its thick closing border
+    expect(ws.getCell('A7').border.bottom.style).toBe('thin')
+    expect(ws.getCell('A10').border.bottom.style).toBe('thick')
+    const merges = ws.model.merges                          // as saved (ExcelJS's own list goes stale after an insert)
+    for (let r = 5; r <= 10; r++) expect(merges).toContain(`B${r}:C${r}`)
+  })
+
+  it('makes one sheet per learner and leaves the other sheets out', async () => {
+    const wb = new ExcelJS.Workbook()
+    wb.addWorksheet('INPUT DATA').getCell('A1').value = 'teacher input'
+    const card = wb.addWorksheet('Card')
+    card.getCell('A1').value = 'REPORT CARD'
+    card.getCell('A1').font = { bold: true }
+    card.mergeCells('B3:D3')
+    card.getCell('B3').value = { formula: "VLOOKUP(C1,'INPUT DATA'!A1:B9,2,0)", result: 'sample' }
+    card.getCell('B5').value = { formula: "'INPUT DATA'!A1", result: 'x' }
+    const tpl = 'data:x;base64,' + Buffer.from(await wb.xlsx.writeBuffer()).toString('base64')
+    const mapping = { perLearner: true, sheet: 'Card', cells: { name: 'B3' }, grid: { rows: { Filipino: 7, English: 8 }, columns: { t1: 'B', t2: 'C', final: 'D' } } }
+    const data = [
+      { sheetName: 'DELA CRUZ, Juan', cells: { name: 'DELA CRUZ, Juan' }, grid: { filipino: { t1: 85, t2: 88, final: 87 } } },
+      { sheetName: 'SANTOS, Maria', cells: { name: 'SANTOS, Maria' }, grid: { English: { t1: 90, t2: 92, final: 91 } } },
+    ]
+    const { workbook } = await fillTemplateWorkbook(tpl, mapping, data, ExcelJS)
+    const out = await roundTrip(workbook)
+    expect(out.worksheets.map(w => w.name)).toEqual(['DELA CRUZ, Juan', 'SANTOS, Maria'])
+    const a = out.worksheets[0], b = out.worksheets[1]
+    expect(a.getCell('A1').font.bold).toBe(true)
+    expect(a.getCell('B3').value).toBe('DELA CRUZ, Juan')
+    expect(a.model.merges).toContain('B3:D3')
+    expect(a.getCell('B5').value).toBeNull()               // template formula removed, not left broken
+    expect(a.getCell('B7').value).toBe(85)                 // learning areas match ignoring case
+    expect(a.getCell('D7').value).toBe(87)
+    expect(a.getCell('B8').value).toBeNull()
+    expect(b.getCell('D8').value).toBe(91)
+  })
+
+  it('makes valid, unique sheet names', () => {
+    const wb = new ExcelJS.Workbook()
+    wb.addWorksheet('REYES, Ana')
+    expect(safeSheetName(wb, 'REYES, Ana')).toBe('REYES, Ana 2')
+    expect(safeSheetName(wb, 'A/B:C*D?')).toBe('A B C D')
+    expect(safeSheetName(wb, 'X'.repeat(40))).toHaveLength(31)
+  })
+})
+
+describe('ready-made mappings', () => {
+  it('SF2 and SF5 have boys and girls lists that do not overlap', () => {
+    for (const id of ['sf2', 'sf5']) {
+      const [male, female] = DEFAULT_SF_MAPPINGS[id].lists
+      expect(male.key).toBe('male')
+      expect(female.key).toBe('female')
+      expect(male.endRow).toBeLessThan(female.startRow)
+      for (const a of Object.values(DEFAULT_SF_MAPPINGS[id].cells)) expect(parseAddress(a), `${id} ${a}`).not.toBeNull()
+    }
+  })
+})

@@ -27,6 +27,7 @@ import { loadCampusCfg, saveCampusCfg } from '../utils/campusConfigBridge'
 // Imported under another name: this page has its own saveWebsiteContent (the Save button handler)
 import { getWebsiteContent, saveWebsiteContent as storeWebsiteContent } from '../utils/websiteContentBridge'
 import { getFormTemplates, saveFormTemplates, getCustomFormTypes, saveCustomFormTypes } from '../utils/teacherFormsBridge'
+import { templateFileProblem, SF_TEMPLATE_EXTENSION } from '../utils/sfTemplateFill'
 import { getWebsiteSubmissions } from '../utils/enrollmentBridge'
 import { resolveSettingsCampus, picksCampusInHeader, canEditFees, canResetFees } from '../utils/settingsCampus'
 import { frameworksInUse, changedLockedFrameworks } from '../utils/schoolYearLock'
@@ -1255,6 +1256,9 @@ export default function Settings() {
 
   const handleTemplateUpload = (templateType, file) => {
     if (!file) return
+    // Templates are filled with ExcelJS, which reads .xlsx only (an old .xls file is one Save As away)
+    const problem = templateFileProblem(file)
+    if (problem) { addToast(problem, 'error'); return }
     const reader = new FileReader()
     reader.onload = (e) => {
       const base64 = e.target.result
@@ -3350,7 +3354,7 @@ export default function Settings() {
                             <div className="flex gap-1.5">
                               <label className="px-2.5 py-1 text-[10px] font-medium rounded-lg bg-[var(--color-bg-subtle)] hover:bg-[var(--color-bg-muted)] transition text-[var(--color-text-secondary)] cursor-pointer">
                                 Replace
-                                <input type="file" accept=".xlsx,.xls" className="hidden" onChange={e => handleTemplateUpload(tmpl.id, e.target.files?.[0])} />
+                                <input type="file" accept={SF_TEMPLATE_EXTENSION} className="hidden" onChange={e => { handleTemplateUpload(tmpl.id, e.target.files?.[0]); e.target.value = '' }} />
                               </label>
                               {!existingShared && (
                                 <button onClick={() => removeTemplate(tmpl.id)} className="px-2.5 py-1 text-[10px] font-medium rounded-lg text-[var(--color-error-text)] hover:bg-[var(--color-error-light)] transition">
@@ -3364,7 +3368,7 @@ export default function Settings() {
                             <label className="flex items-center justify-center gap-2 px-4 py-3 border-2 border-dashed border-[var(--color-border)] rounded-xl hover:border-primary/40 hover:bg-primary/5 transition cursor-pointer">
                               <Upload className="w-4 h-4 text-[var(--color-text-muted)]" />
                               <span className="text-xs font-medium text-[var(--color-text-secondary)]">Upload Excel Template (.xlsx)</span>
-                              <input type="file" accept=".xlsx,.xls" className="hidden" onChange={e => handleTemplateUpload(tmpl.id, e.target.files?.[0])} />
+                              <input type="file" accept={SF_TEMPLATE_EXTENSION} className="hidden" onChange={e => { handleTemplateUpload(tmpl.id, e.target.files?.[0]); e.target.value = '' }} />
                             </label>
                           </div>
                         )}
