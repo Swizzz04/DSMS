@@ -156,28 +156,29 @@ describe('effectiveCapacity: Settings → old max → 40', () => {
   it('falls back to 40', () => { expect(effectiveCapacity(null, null)).toBe(40); expect(effectiveCapacity(undefined, 'x')).toBe(40) })
 })
 
-describe('assignDecision (D2: registrars blocked, Admin / Technical Admin confirm)', () => {
+describe('assignDecision (Tech Admin and Registrars confirm, Admin blocked)', () => {
   const counts = { A: 40, B: 12 }
   const d = (section, role, current = '') => assignDecision({ counts, capacity: 40, section, current, role })
   it('a section with room is fine for everyone', () => {
     ;['registrar_basic', 'registrar_college', 'admin', 'technical_admin'].forEach(r => expect(d('B', r)).toBe('ok'))
   })
-  it('a full section blocks registrars', () => {
-    expect(d('A', 'registrar_basic')).toBe('blocked')
-    expect(d('A', 'registrar_college')).toBe('blocked')
+  it('a full section blocks Admin (overview only)', () => {
+    expect(d('A', 'admin')).toBe('blocked')
   })
-  it('a full section asks Admin and Technical Admin to confirm', () => {
-    expect(d('A', 'admin')).toBe('confirm')
+  it('a full section asks the Tech Admin and Registrars to confirm', () => {
     expect(d('A', 'technical_admin')).toBe('confirm')
-    expect(OVERRIDE_ROLES).toEqual(['admin', 'technical_admin'])
+    expect(d('A', 'registrar_basic')).toBe('confirm')
+    expect(d('A', 'registrar_college')).toBe('confirm')
+    expect(OVERRIDE_ROLES).toEqual(['technical_admin', 'registrar_basic', 'registrar_college'])
   })
   it('keeping the current section or clearing it is never blocked', () => {
-    expect(d('A', 'registrar_basic', 'A')).toBe('ok')
-    expect(d('', 'registrar_basic', 'A')).toBe('ok')
+    expect(d('A', 'admin', 'A')).toBe('ok')
+    expect(d('', 'admin', 'A')).toBe('ok')
   })
   it('an unknown role cannot override', () => expect(d('A', undefined)).toBe('blocked'))
-  it('over-capacity after a lowered limit: nobody removed, new ones blocked', () => {
+  it('over-capacity after a lowered limit: nobody removed, new ones need a confirm', () => {
     expect(assignDecision({ counts: { A: 30 }, capacity: 25, section: 'A', current: 'A', role: 'registrar_basic' })).toBe('ok')
-    expect(assignDecision({ counts: { A: 30 }, capacity: 25, section: 'A', current: '', role: 'registrar_basic' })).toBe('blocked')
+    expect(assignDecision({ counts: { A: 30 }, capacity: 25, section: 'A', current: '', role: 'registrar_basic' })).toBe('confirm')
+    expect(assignDecision({ counts: { A: 30 }, capacity: 25, section: 'A', current: '', role: 'admin' })).toBe('blocked')
   })
 })

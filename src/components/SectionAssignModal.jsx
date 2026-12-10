@@ -3,8 +3,10 @@
  *
  * Two jobs, one class (campus + level + school year) at a time:
  *   Auto-assign  → preview an even split (A-Z by last name) of the students with no section, then apply.
- *   Move students → tick students, pick a section, move them. Registrars cannot go over the seat limit;
- *                   Admin / Technical Admin get "Move anyway?" first.
+ *   Move students → tick students, pick a section, move them. Admin cannot go over the seat limit;
+ *                   Tech Admin and Registrars get "Move anyway?" first.
+ * Seats per section can be changed here (Tech Admin and Registrars). It saves the same number as
+ * Settings → Grade Levels, so raising it is how a bigger room is handled.
  * The last change can be undone while this window is open.
  *
  * All rules live in utils/sectionAssign.js and utils/sectionCapacity.js. This file only shows them.
@@ -16,6 +18,7 @@ import { ModalPortal, ConfirmDialog } from './UIComponents'
 import GroupedSelect from './GroupedSelect'
 import { planAutoAssign, planMove, sortStudents } from '../utils/sectionAssign'
 import { sectionStatuses, OVERRIDE_ROLES } from '../utils/sectionCapacity'
+import { normalizeCapacity, MIN_SECTION_CAPACITY, MAX_SECTION_CAPACITY } from '../config/appConfig'
 
 const keyOf = (s) => `${s.academic.campus}||${s.academic.gradeLevel}||${s.academic.schoolYear}`
 const flat = (s) => ({ id: s.id, lastName: s.personal.lastName, firstName: s.personal.firstName, section: s.academic.section || '' })
@@ -25,7 +28,7 @@ const btnBase = 'inline-flex items-center justify-center gap-1.5 px-4 py-2 text-
 const btnPrimary = `${btnBase} bg-[var(--color-action)] text-[var(--color-action-contrast)] hover:bg-[var(--color-action-hover)]`
 const btnOutline = `${btnBase} border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]`
 
-export default function SectionAssignModal({ open, onClose, students, role, getOptions, getCapacity, getCounts, onApply, addToast }) {
+export default function SectionAssignModal({ open, onClose, students, role, getOptions, getCapacity, getCounts, onApply, addToast, canEditSeats = false, onSaveSeats }) {
   const [classKey, setClassKey] = useState('')
   const [mode, setMode] = useState('auto')            // 'auto' | 'move'
   const [plan, setPlan] = useState(null)              // auto-assign preview
@@ -88,6 +91,21 @@ export default function SectionAssignModal({ open, onClose, students, role, getO
   }, [classes, oneCampus])
 
   const statuses = sectionStatuses(names, counts, capacity, '')
+
+  // ── Seats per section (same setting as Settings → Grade Levels) ──
+  const [seatsText, setSeatsText] = useState('')
+  useEffect(() => { setSeatsText(capacity ? String(capacity) : '') }, [classKey, capacity])
+  const seatsValue = normalizeCapacity(seatsText)
+  const seatsError = seatsText.trim() !== '' && seatsValue === null
+    ? `Enter a whole number from ${MIN_SECTION_CAPACITY} to ${MAX_SECTION_CAPACITY}.` : ''
+  const seatsChanged = seatsValue !== null && seatsValue !== capacity
+  const saveSeats = () => {
+    if (!sample || !seatsChanged || !onSaveSeats) return
+    if (onSaveSeats(sample, seatsValue)) {
+      addToast?.(`${cls.level} at ${cls.campus}: ${seatsValue} seats per section`, 'success')
+      setPlan(null)
+    } else addToast?.('Could not save the seats', 'error')
+  }
 
   const apply = (changes, text) => {
     const prev = onApply(changes)
@@ -175,6 +193,25 @@ export default function SectionAssignModal({ open, onClose, students, role, getO
                     </p>
                   )}
                 </div>
+
+                {/* Seats per section — a bigger room is just a higher number */}
+                {cls && canEditSeats && onSaveSeats && (
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label htmlFor="assign-seats" className="text-xs font-semibold text-[var(--color-text-secondary)]">Seats per section</label>
+                      <input id="assign-seats" type="number" inputMode="numeric" min={MIN_SECTION_CAPACITY} max={MAX_SECTION_CAPACITY}
+                        value={seatsText} onChange={e => setSeatsText(e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') saveSeats() }}
+                        aria-invalid={!!seatsError} aria-describedby="assign-seats-help"
+                        className="w-24 px-3 py-2 text-sm border border-[var(--color-border)] rounded-lg bg-[var(--color-bg-subtle)] text-[var(--color-text-primary)] outline-none focus:ring-2 focus:ring-primary transition" />
+                      <button onClick={saveSeats} disabled={!seatsChanged} className={`${btnOutline} !py-2`}>Save</button>
+                    </div>
+                    <p id="assign-seats-help" className="text-xs text-[var(--color-text-muted)] mt-1">
+                      For every section of {cls.level} at {cls.campus}. Same setting as Settings → Grade Levels.
+                    </p>
+                    {seatsError && <p role="alert" className="text-xs font-medium mt-1" style={{ color: 'var(--color-error-text, var(--color-alert))' }}>{seatsError}</p>}
+                  </div>
+                )}
 
                 {names.length === 0 && (
                   <div className="flex items-start gap-2 px-3 py-2.5 rounded-lg border border-[var(--color-warning-border)] bg-[var(--color-warning-light)] text-xs text-[var(--color-warning-text)]">
@@ -289,7 +326,7 @@ export default function SectionAssignModal({ open, onClose, students, role, getO
                       <p className="text-xs text-[var(--color-text-muted)] mt-1.5">
                         {canOverride
                           ? 'Going over the seat limit asks for confirmation first.'
-                          : 'Only the free seats in a section can be filled. Ask an Admin if more students must go in.'}
+                          : 'Only the free seats in a section can be filled. Ask a Registrar or the Tech Admin if more students must go in.'}
                       </p>
                     </div>
                     <div className="flex flex-col sm:flex-row gap-2 sm:justify-end sticky bottom-0 -mx-4 sm:-mx-5 px-4 sm:px-5 py-3 bg-[var(--color-bg-card)] border-t border-[var(--color-border)]">

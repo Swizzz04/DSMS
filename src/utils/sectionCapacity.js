@@ -72,8 +72,11 @@ export function canAssign(counts, capacity, section, current = '') {
   return (counts?.[section] || 0) < capacity
 }
 
-/** Roles that may put a student into a full section (after a confirmation). Everyone else is blocked. */
-export const OVERRIDE_ROLES = ['admin', 'technical_admin']
+/**
+ * Roles that may put a student into a full section (after a confirmation). Everyone else is blocked.
+ * Admin is not here: Admin only oversees. The people who seat learners decide when a room takes more.
+ */
+export const OVERRIDE_ROLES = ['technical_admin', 'registrar_basic', 'registrar_college']
 
 /** Seats to enforce: the Settings number, then the old per-year max, then 40. */
 export function effectiveCapacity(configured, legacyMax) {

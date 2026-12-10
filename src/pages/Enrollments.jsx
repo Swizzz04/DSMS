@@ -13,7 +13,10 @@ import { useToast, ToastContainer, ConfirmDialog, PageSkeleton, EmptyState, Moda
 import { useAppConfig } from '../context/AppConfigContext'
 import { getMinimumPayment, computeDefaultDueDate, getFeeBreakdown, computeStudentBill, computeCollegeFee, getLoadStatus, DEFAULT_DISCOUNTS, getCampusScope } from '../config/appConfig'
 import { printReceiptHtml } from '../utils/printReceipt'
-import { updateSubmissionStatus, ensureStudentIds, getSubmissionStudentId } from '../utils/enrollmentBridge'
+import { updateSubmissionStatus, ensureStudentIds, getSubmissionStudentId, placeApprovedLearner } from '../utils/enrollmentBridge'
+import { getLegacyMaxPerSection } from '../utils/subjectLoadBridge'
+import { effectiveCapacity } from '../utils/sectionCapacity'
+import { sectionPrefixFor } from '../utils/sectionAssign'
 import { isOrNumberUsed } from '../utils/orNumbers'
 import GradeLevelSelect from '../components/GradeLevelSelect'
 import GroupedSelect from '../components/GroupedSelect'
@@ -1322,7 +1325,7 @@ function EnrollmentList({
 // ════════════════════════════════════════════════════════════════════
 export default function Enrollments() {
   const { user } = useAuth()
-  const { activeCampuses, currentSchoolYear, feeStructure, isBasicGrade, isCollegeGrade, getSchoolYearsForCampusName } = useAppConfig()
+  const { activeCampuses, currentSchoolYear, feeStructure, isBasicGrade, isCollegeGrade, getSchoolYearsForCampusName, getSectionNames, getConfiguredSectionCapacity, getCampusCurrentSchoolYear } = useAppConfig()
 
   const campusDiscounts = (() => {
     try {
@@ -1411,7 +1414,24 @@ export default function Enrollments() {
     if (ok) loadBridge()
     return ok
   }
-  const approveWebsite  = (refNum) => updateWebsiteStatus(refNum, 'approved')
+  // Section names and seats for a level, from Settings → Grade Levels (same numbers the Students page enforces)
+  const sectionSetupFor = ({ campus, gradeLevel, schoolYear }) => {
+    const camp = activeCampuses.find(c => c.name === campus)
+    if (!camp) return null
+    const legacy = getLegacyMaxPerSection(camp.key, schoolYear || getCampusCurrentSchoolYear(camp.key))
+    return {
+      names:    getSectionNames(camp.key, gradeLevel) || [],
+      capacity: effectiveCapacity(getConfiguredSectionCapacity(camp.key, gradeLevel), legacy),
+      prefix:   sectionPrefixFor(gradeLevel, isCollegeGrade(gradeLevel)),
+    }
+  }
+  // Approve, then seat the learner in the first section with room (once; a learner with a section keeps it)
+  const approveWebsite = (refNum) => {
+    if (!updateWebsiteStatus(refNum, 'approved')) return null
+    const placement = placeApprovedLearner(refNum, sectionSetupFor)
+    if (placement.placed) loadBridge()
+    return placement
+  }
   const rejectWebsite   = (refNum) => updateWebsiteStatus(refNum, 'rejected')
   const markPaidWebsite = (refNum) => updateWebsiteStatus(refNum, 'payment_received')
 
@@ -1669,8 +1689,9 @@ export default function Enrollments() {
 
       // Save first (the bridge issues the Student ID on approval), then update the screen
       const isWebsite = websiteSubmissions.some(s => s.id === confirm.id || s.referenceNumber === confirm.id)
+      let placement = null
       if (isWebsite) {
-        if (confirm.type === 'approve')           approveWebsite(confirm.id)
+        if (confirm.type === 'approve')           placement = approveWebsite(confirm.id)
         else if (confirm.type === 'reject')       rejectWebsite(confirm.id)
         else if (confirm.type === 'mark_payment') markPaidWebsite(confirm.id)
       }
@@ -1679,8 +1700,11 @@ export default function Enrollments() {
       setEnrollments(prev => prev.map(e => e.id === confirm.id ? { ...e, status: newStatus, ...(issuedId ? { studentId: issuedId } : {}) } : e))
       if (selectedEnrollment?.id === confirm.id) setSelectedEnrollment(prev => ({ ...prev, status: newStatus, ...(issuedId ? { studentId: issuedId } : {}) }))
 
+      const placedNote = placement?.placed
+        ? ` · Section ${placement.section}${placement.opened ? ' (new section opened)' : ''}`
+        : ''
       const toastMsg = {
-        approve:      issuedId ? `Enrollment approved! Student ID ${issuedId}` : 'Enrollment approved! ✓',
+        approve:      (issuedId ? `Enrollment approved! Student ID ${issuedId}` : 'Enrollment approved! ✓') + placedNote,
         reject:       'Enrollment rejected.',
         mark_payment: 'Payment recorded — registrar has been notified.'
       }

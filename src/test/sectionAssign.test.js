@@ -75,14 +75,14 @@ describe('planAutoAssign: even split, A-Z blocks', () => {
 
 describe('planMove', () => {
   const group = [stu(1, 'A'), stu(2, 'B'), stu(3, 'C'), stu(4, 'D', 'x', 'Jade')]
-  it('registrar: moves only into free seats, blocks the rest', () => {
-    const r = planMove({ students: group.slice(0, 3), section: 'Emerald', counts: { Emerald: 1 }, capacity: 2, role: 'registrar_basic' })
+  it('admin (overview only): moves only into free seats, blocks the rest', () => {
+    const r = planMove({ students: group.slice(0, 3), section: 'Emerald', counts: { Emerald: 1 }, capacity: 2, role: 'admin' })
     expect(r.moves.map(m => m.id)).toEqual([1])
     expect(r.blocked).toEqual([2, 3]); expect(r.needsConfirm).toBe(false)
     expect(r.moves.every(m => m.override === false)).toBe(true)
   })
-  it('admin: goes over the limit after a confirm; only the extra students are flagged', () => {
-    const r = planMove({ students: group.slice(0, 3), section: 'Emerald', counts: { Emerald: 1 }, capacity: 2, role: 'admin' })
+  it('registrar: goes over the limit after a confirm; only the extra students are flagged', () => {
+    const r = planMove({ students: group.slice(0, 3), section: 'Emerald', counts: { Emerald: 1 }, capacity: 2, role: 'registrar_basic' })
     expect(r.moves.map(m => [m.id, m.override])).toEqual([[1, false], [2, true], [3, true]])
     expect(r.needsConfirm).toBe(true); expect(r.overBy).toBe(2); expect(r.blocked).toEqual([])
   })
