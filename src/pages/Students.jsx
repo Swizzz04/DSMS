@@ -22,7 +22,7 @@ import SectionAssignModal from '../components/SectionAssignModal'
 import BulkSectionBar from '../components/BulkSectionBar'
 import { SortTh, Pager, useTablePaging } from '../components/DataTable'
 import { useCampusFilter } from '../context/CampusFilterContext'
-import { getSubjectLoadData, getLegacyMaxPerSection } from '../utils/subjectLoadBridge'
+import { getSubjectLoadData, getLegacyMaxPerSection, refreshCampusSections } from '../utils/subjectLoadBridge'
 import { toSectionRecords, countBySection, sectionStatuses, effectiveCapacity, assignDecision } from '../utils/sectionCapacity'
 import { ensureStudentIds, getWebsiteSubmissions, updateSubmissionSections } from '../utils/enrollmentBridge'
 import { useChartTheme } from '../hooks/useChartTheme'
@@ -624,7 +624,7 @@ const STUDENT_SORTERS = {
 
 export default function Students() {
   const { user } = useAuth()
-  const { activeCampuses, getCampusCurrentSchoolYear, getSchoolYearLabel, isBasicGrade, isCollegeGrade, basicEdGroups, collegeYearLevels: YEAR_LEVELS, getSectionNames, getProgramYearLevels, getConfiguredSectionCapacity, campusGradeLevels, updateConfig } = useAppConfig()
+  const { activeCampuses, getCampusCurrentSchoolYear, getSchoolYearLabel, isBasicGrade, isCollegeGrade, basicEdGroups, collegeYearLevels: YEAR_LEVELS, getSectionNames, getProgramYearLevels, getConfiguredSectionCapacity, campusGradeLevels, updateConfig, schoolCollegeYearLevels: collegeYearLevelsSchoolWide } = useAppConfig()
   const BASIC_GROUPS = useMemo(() => buildBasicGroups(basicEdGroups), [basicEdGroups])
   const allBasicGrades = BASIC_GROUPS.flatMap(g => g.grades)
   const location = useLocation()
@@ -716,9 +716,15 @@ export default function Students() {
     if (!camp) return false
     try {
       const entry = campusGradeLevels?.[camp.key] || {}
-      updateConfig('campusGradeLevels', { ...campusGradeLevels, [camp.key]: {
+      const nextGradeLevels = { ...campusGradeLevels, [camp.key]: {
         ...entry, capacity: { ...(entry.capacity || {}), [stu.academic.gradeLevel]: seats },
-      } })
+      } }
+      updateConfig('campusGradeLevels', nextGradeLevels)
+      // Re-cut the campus's sections now, so e-Class Record follows the new seats without a Subject Load visit
+      refreshCampusSections({
+        campus: camp, schoolYear: stu.academic.schoolYear || getCampusCurrentSchoolYear(camp.key),
+        campusGradeLevels: nextGradeLevels, schoolWideYearLevels: collegeYearLevelsSchoolWide,
+      })
       return true
     } catch { return false }
   }

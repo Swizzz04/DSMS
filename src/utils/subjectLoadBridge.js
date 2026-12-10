@@ -18,6 +18,7 @@
 
 import { DEFAULT_BASIC_ED_SUBJECTS, DEFAULT_COLLEGE_SUBJECTS } from '../config/defaultSubjects'
 import { COMPOSITE_SUBJECTS } from '../engines/gradingEngine'
+import { getConfiguredCapacity, getProgramYearLevels } from '../config/appConfig'
 
 const STORAGE_KEY = 'almirene_subject_loads'
 const DEFAULT_MAX = 40
@@ -152,6 +153,34 @@ export function getSubjectLoadData(campusKey, schoolYear, campusName, collegePro
     localStorage.setItem(STORAGE_KEY, JSON.stringify(all))
   }
   return data
+}
+
+/**
+ * Re-cut one campus's sections right after seats or section names change (Settings → Grade Levels,
+ * Students → Assign sections), so e-Class Record, Attendance and Teacher Forms show the new sections
+ * without anyone opening Subject Load first.
+ * `campusGradeLevels` is the NEW saved value: the page's context has not re-rendered yet, so this
+ * reads names and seats from it directly. Only a school year Subject Load already holds is touched;
+ * nothing is created for a year that has no data.
+ * @param {{ campus: {key, name, college?, collegePrograms?}, schoolYear: string, campusGradeLevels: object, schoolWideYearLevels?: string[] }} args
+ * @returns {boolean} true when the sections were rebuilt
+ */
+export function refreshCampusSections({ campus, schoolYear, campusGradeLevels, schoolWideYearLevels }) {
+  if (!campus?.key || !schoolYear || !getCY(campus.key, schoolYear)) return false
+  try {
+    const programs = campus.college?.programs ?? campus.collegePrograms ?? []
+    const names = (level) => {
+      const list = campusGradeLevels?.[campus.key]?.sections?.[level]
+      return Array.isArray(list) ? list : []
+    }
+    getSubjectLoadData(
+      campus.key, schoolYear, campus.name, programs,
+      (prog) => getProgramYearLevels(campus.key, prog, schoolWideYearLevels, campusGradeLevels),
+      names,
+      (level) => getConfiguredCapacity(campus.key, level, campusGradeLevels),
+    )
+    return true
+  } catch { return false }
 }
 
 // Legacy: the page no longer calls this (seats are set in Settings → Grade Levels). The dev seed still uses it.

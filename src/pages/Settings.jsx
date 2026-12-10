@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import { PageSkeleton, useToast, ToastContainer, ModalPortal, ConfirmDialog, TypeToConfirmDialog } from '../components/UIComponents'
 import { useTheme } from '../context/ThemeContext'
+import { refreshCampusSections } from '../utils/subjectLoadBridge'
 import { useAppConfig } from '../context/AppConfigContext'
 import { useCampusFilter } from '../context/CampusFilterContext'
 import { useAuth } from '../context/AuthContext'
@@ -1336,10 +1337,17 @@ export default function Settings() {
   // can be set in Fee Structure. `editedYears` / `previousYears`: { [program]: [years] }.
   const saveGradeLevels = (groups, editedYears = {}, previousYears = {}, sections = {}, capacity = {}, defaultCapacity = null) => {
     const entry = campusGradeLevels?.[settingsCampusKey] || {}
-    updateConfig('campusGradeLevels', { ...campusGradeLevels, [settingsCampusKey]: {
+    const nextGradeLevels = { ...campusGradeLevels, [settingsCampusKey]: {
       ...entry, basicEdGroups: groups, programYears: { ...(entry.programYears || {}), ...editedYears }, sections,
       capacity, defaultCapacity: defaultCapacity ?? undefined,   // seats per section, per level and the campus default
-    } })
+    } }
+    updateConfig('campusGradeLevels', nextGradeLevels)
+    // New seats or names → re-cut this campus's sections now, so e-Class Record follows without a Subject Load visit
+    const campusObj = campuses.find(c => c.key === settingsCampusKey)
+    if (campusObj) refreshCampusSections({
+      campus: campusObj, schoolYear: getCampusCurrentSchoolYear(settingsCampusKey),
+      campusGradeLevels: nextGradeLevels, schoolWideYearLevels: schoolCollegeYearLevels,
+    })
     const have = (f, program, yearLevel, semester) =>
       f.program === program && f.yearLevel === yearLevel && f.semester === semester && f.campus === settingsCampusName
     const all = [...feeStructure, ...editFees]
