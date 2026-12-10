@@ -1,7 +1,8 @@
 /**
  * SfTemplateMapper.jsx — ALMIRENE DX
  * Settings → Form Templates → Map fields. Shows the school's uploaded School Form template as a grid
- * and lets the Tech Admin place each value on it: pick a field, then click its cell. For the learner
+ * and lets the Tech Admin place values on it: add a field from the form field library
+ * (config/formFieldLibrary.js), then click its cell. For the learner
  * lists (boys, girls) they click the first and last row and each column. A sample preview shows the
  * template filled with made-up learners before saving. Every place can also be typed (keyboard users).
  *
@@ -9,10 +10,11 @@
  * starts again from the ready-made mapping for the DepEd layout.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { X, MousePointerClick, Eye, Grid3x3, RotateCcw, Save, AlertTriangle, Loader2 } from 'lucide-react'
+import { X, MousePointerClick, Eye, Grid3x3, RotateCcw, Save, AlertTriangle, Loader2, Trash2 } from 'lucide-react'
 import { ModalPortal, ConfirmDialog } from '../UIComponents'
 import GroupedSelect from '../GroupedSelect'
 import { DEFAULT_SF_MAPPINGS, SF_MAPPING_FIELDS, sampleDataFor } from '../../config/sfTemplateMappings'
+import { FORM_FIELD_LIBRARY, formFieldLabel, formFieldGroups } from '../../config/formFieldLibrary'
 import {
   loadExcelJS, base64ToBytes, pickSheet, sheetPreview, fillTemplateWorkbook,
   addressOf, numberToCol, parseAddress, colToNumber, mappingProblems,
@@ -90,8 +92,9 @@ function SheetGrid({ preview, onPick, marks, picking }) {
   )
 }
 
-// One placeable value: its label, where it is (typed or picked), and a button to pick it on the grid
-function PlaceRow({ label, value, onType, active, onPick, onClear, kind = 'cell' }) {
+// One placeable value: its label, where it is (typed or picked), a button to pick it on the grid,
+// and (for library fields) a button to take it off the form
+function PlaceRow({ label, value, onType, active, onPick, onClear, onRemove, kind = 'cell' }) {
   const [draft, setDraft] = useState(value ?? '')
   useEffect(() => { setDraft(value ?? '') }, [value])
   const commit = () => {
@@ -113,6 +116,27 @@ function PlaceRow({ label, value, onType, active, onPick, onClear, kind = 'cell'
         className={`p-1.5 rounded-md transition ${active ? 'bg-[var(--color-action)] text-[var(--color-action-contrast)]' : 'text-[var(--color-text-muted)] hover:bg-[var(--color-bg-subtle)]'}`}>
         <MousePointerClick className="w-3.5 h-3.5" />
       </button>
+      {onRemove && (
+        <button type="button" onClick={onRemove} title={`Take ${label} off this form`} aria-label={`Take ${label} off this form`}
+          className="p-1.5 rounded-md text-[var(--color-text-muted)] hover:text-[var(--color-error-text)] hover:bg-[var(--color-error-light)] transition">
+          <Trash2 className="w-3.5 h-3.5" />
+        </button>
+      )}
+    </div>
+  )
+}
+
+// Library order, so placed fields keep a stable, familiar order
+const LIBRARY_ORDER = new Map(FORM_FIELD_LIBRARY.map((f, i) => [f.key, i]))
+const inLibraryOrder = (keys) => [...keys].sort((a, b) => (LIBRARY_ORDER.get(a) ?? 999) - (LIBRARY_ORDER.get(b) ?? 999))
+
+// "Add a field" picker for one scope; choosing a field adds it and starts picking its place
+function AddField({ scope, placed, onAdd, label }) {
+  const groups = formFieldGroups(scope, placed)
+  if (!groups.length) return null
+  return (
+    <div className="px-2 pt-1">
+      <GroupedSelect hideAll value="all" placeholder={label} groups={groups} onChange={key => key && key !== 'all' && onAdd(key)} />
     </div>
   )
 }
@@ -163,11 +187,11 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
     if (view !== 'sample' || !template?.fileData || !ExcelJS || !mapping) return
     let alive = true
     setSamplePreview(null)
-    fillTemplateWorkbook(template.fileData, mapping, sampleDataFor(formId), ExcelJS)
+    fillTemplateWorkbook(template.fileData, mapping, sampleDataFor(FORM_FIELD_LIBRARY), ExcelJS)
       .then(({ workbook: filled }) => { if (alive) setSamplePreview(sheetPreview(pickSheet(filled, mapping.sheet))) })
       .catch(() => { if (alive) setError('The sample could not be filled with this mapping.') })
     return () => { alive = false }
-  }, [view, template, ExcelJS, mapping, formId])
+  }, [view, template, ExcelJS, mapping])
 
   if (!open || !fields || !mapping) return null
 
@@ -178,13 +202,13 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
   // What the grid highlights
   const marks = (() => {
     const cells = new Map(), cols = new Map()
-    for (const f of fields.cells) {
-      const at = parseAddress(mapping.cells[f.key])
-      if (at) cells.set(`${at.row}:${at.col}`, [...(cells.get(`${at.row}:${at.col}`) || []), f.label])
+    for (const [key, address] of Object.entries(mapping.cells)) {
+      const at = parseAddress(address)
+      if (at) cells.set(`${at.row}:${at.col}`, [...(cells.get(`${at.row}:${at.col}`) || []), formFieldLabel(key)])
     }
-    for (const f of fields.columns) {
-      const c = columns[f.key] ? colToNumber(columns[f.key]) : 0
-      if (c) cols.set(c, [...(cols.get(c) || []), f.label])
+    for (const [key, letter] of Object.entries(columns)) {
+      const c = letter ? colToNumber(letter) : 0
+      if (c) cols.set(c, [...(cols.get(c) || []), formFieldLabel(key)])
     }
     const ranges = mapping.lists.map((l, i) => ({ ...l, ...LIST_STYLE[i % LIST_STYLE.length] }))
     const rowList = (r) => ranges.find(l => l.startRow && l.endRow && r >= l.startRow && r <= l.endRow) || null
@@ -192,9 +216,12 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
   })()
 
   const set = (fn) => setMapping(prev => { const next = clone(prev); fn(next); return next })
-  const setCell   = (key, v) => set(m => { if (v) m.cells[key] = v; else delete m.cells[key] })
+  // '' keeps a field on the form while its place is still to be picked; removing takes it off
+  const setCell   = (key, v) => set(m => { m.cells[key] = v || '' })
+  const removeCell = (key) => set(m => { delete m.cells[key] })
   const setRow    = (listKey, which, v) => set(m => { const l = m.lists.find(x => x.key === listKey); l[which] = v || null })
-  const setColumn = (key, v) => set(m => { for (const l of m.lists) { if (v) l.columns[key] = v; else delete l.columns[key] } })
+  const setColumn = (key, v) => set(m => { for (const l of m.lists) l.columns[key] = v || '' })
+  const removeColumn = (key) => set(m => { for (const l of m.lists) delete l.columns[key] })
 
   const pick = (r, c) => {
     if (!target) return
@@ -209,14 +236,19 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
 
   const targetLabel = (() => {
     if (!target) return ''
-    if (target.type === 'cell') return `the cell for ${fields.cells.find(f => f.key === target.key)?.label}`
-    if (target.type === 'col')  return `any cell in the ${fields.columns.find(f => f.key === target.key)?.label} column`
+    if (target.type === 'cell') return `the cell for ${formFieldLabel(target.key)}`
+    if (target.type === 'col')  return `any cell in the ${formFieldLabel(target.key)} column`
     const list = fields.lists.find(l => l.key === target.key)?.label
     return `the ${target.type === 'start' ? 'first' : 'last'} ${list} row`
   })()
 
   const close = () => (changed ? setConfirm('discard') : onClose())
-  const save = () => { if (!problems.length) onSave({ ...mapping, lists: mapping.lists.map(({ label, ...l }) => l) }) }
+  // Fields added but never placed are dropped on save
+  const placedOnly = (obj) => Object.fromEntries(Object.entries(obj || {}).filter(([, v]) => v))
+  const save = () => {
+    if (problems.length) return
+    onSave({ ...mapping, cells: placedOnly(mapping.cells), lists: mapping.lists.map(({ label, ...l }) => ({ ...l, columns: placedOnly(l.columns) })) })
+  }
 
   return (
     <ModalPortal onClose={close}>
@@ -243,10 +275,12 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
               )}
               <section>
                 <p className="form-label mb-1">Header values</p>
-                {fields.cells.map(f => (
-                  <PlaceRow key={f.key} label={f.label} value={mapping.cells[f.key]} active={isActive('cell', f.key)}
-                    onPick={() => toggle('cell', f.key)} onType={v => setCell(f.key, v)} onClear={() => setCell(f.key, null)} />
+                {inLibraryOrder(Object.keys(mapping.cells)).map(key => (
+                  <PlaceRow key={key} label={formFieldLabel(key)} value={mapping.cells[key]} active={isActive('cell', key)}
+                    onPick={() => toggle('cell', key)} onType={v => setCell(key, v)} onClear={() => setCell(key, '')} onRemove={() => removeCell(key)} />
                 ))}
+                <AddField scope="header" placed={Object.keys(mapping.cells)} label="Add a header value…"
+                  onAdd={key => { setCell(key, ''); setView('map'); setTarget({ type: 'cell', key }) }} />
               </section>
               {mapping.lists.map((l, i) => (
                 <section key={l.key}>
@@ -261,10 +295,12 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
               ))}
               <section>
                 <p className="form-label mb-1">Columns ({fields.lists.map(l => l.label).join(' and ')})</p>
-                {fields.columns.map(f => (
-                  <PlaceRow key={f.key} kind="col" label={f.label} value={columns[f.key]} active={isActive('col', f.key)}
-                    onPick={() => toggle('col', f.key)} onType={v => setColumn(f.key, v)} onClear={() => setColumn(f.key, null)} />
+                {inLibraryOrder(Object.keys(columns)).map(key => (
+                  <PlaceRow key={key} kind="col" label={formFieldLabel(key)} value={columns[key]} active={isActive('col', key)}
+                    onPick={() => toggle('col', key)} onType={v => setColumn(key, v)} onClear={() => setColumn(key, '')} onRemove={() => removeColumn(key)} />
                 ))}
+                <AddField scope="learner" placed={Object.keys(columns)} label="Add a column…"
+                  onAdd={key => { setColumn(key, ''); setView('map'); setTarget({ type: 'col', key }) }} />
               </section>
               <p className="text-[10px] text-[var(--color-text-muted)] leading-snug">
                 When a class has more learners than the rows here, rows are added inside the list, styled like it. Values left out are not filled.
