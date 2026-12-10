@@ -8,6 +8,7 @@ import { readCampusSchoolYears, getCurrentSchoolYear } from '../config/appConfig
 import { DEFAULT_SF_MAPPINGS, SF_TEMPLATE_FILLABLE } from '../config/sfTemplateMappings'
 import { fillTemplateWorkbook, downloadWorkbook } from './sfTemplateFill'
 import { getSectionRoster, studentRecordFor, IN_CLASS_STATUSES } from './rosterBridge'
+import { customFormsForCampus, mappingMatchesForm, normaliseCustomForm } from '../config/customForms'
 
 const SUBMISSIONS_KEY = 'almirene_submissions'
 const GRADES_KEY      = 'almirene_grades'
@@ -168,37 +169,34 @@ export function getAvailableSections(campusKey, schoolYear) {
   )
 }
 
-export function getTeacherSections(campusKey, schoolYear, teacherIdentifier) {
+/**
+ * The classes one teacher handles in a school year: every section of a grade they have a subject
+ * load in (Basic Ed loads are per grade, shared by its sections), plus any section they advise.
+ * `teacher` = { id, name, email }; a load matches on id, else on the saved name or email.
+ * A teacher with no load and no advisory gets [] (never every section of the campus).
+ * Subject Load stores { [campusKey]: { [schoolYear]: data } }.
+ */
+export function getTeacherSections(campusKey, schoolYear, teacher) {
   try {
-    const raw = load(LOADS_KEY)
-    if (raw && typeof raw === 'object') {
-      const allLoads = []
-      for (const [key, val] of Object.entries(raw)) {
-        if (key.includes(schoolYear) && val) {
-          if (val.basicEdLoads) allLoads.push(...val.basicEdLoads)
-          if (val.collegeLoads)  allLoads.push(...val.collegeLoads)
-        }
-      }
-      const teacherLoads = allLoads.filter(l =>
-        l.teacherId === teacherIdentifier ||
-        l.teacherEmail === teacherIdentifier ||
-        l.teacherName === teacherIdentifier
-      )
-      if (teacherLoads.length > 0) {
-        const map = new Map()
-        teacherLoads.forEach(l => {
-          const gl  = l.gradeLevel || l.program || ''
-          const sec = l.section || l.sectionId || ''
-          const key = `${gl}||${sec}`
-          if (!map.has(key)) map.set(key, { gradeLevel: gl, section: sec })
-        })
-        return Array.from(map.values()).sort((a,b) =>
-          a.gradeLevel.localeCompare(b.gradeLevel) || a.section.localeCompare(b.section)
-        )
-      }
-    }
-  } catch {}
-  return getAvailableSections(campusKey, schoolYear)
+    const data = load(LOADS_KEY)?.[campusKey]?.[schoolYear]
+    if (!data || !teacher) return []
+    const mine = (l) => (teacher.id && l.teacherId === teacher.id)
+      || (teacher.name && l.teacherName === teacher.name)
+      || (teacher.email && l.teacherEmail === teacher.email)
+    const map = new Map()
+    const add = (gradeLevel, section) => { if (gradeLevel && section) map.set(`${gradeLevel}||${section}`, { gradeLevel, section }) }
+    const nameOf = (sec) => sec?.displayName || sec?.defaultName || ''
+    ;(data.basicEdLoads || []).filter(mine).forEach(l =>
+      (data.basicEdSections?.[l.gradeLevel] || []).forEach(sec => add(l.gradeLevel, nameOf(sec))))
+    ;(data.basicEdAdvisers || []).filter(mine).forEach(a => {
+      const sec = (data.basicEdSections?.[a.gradeLevel] || []).find(x => x.id === a.sectionId)
+      add(a.gradeLevel, nameOf(sec))
+    })
+    ;(data.collegeLoads || []).filter(mine).forEach(l =>
+      add(`${l.program} - ${l.yearLevel}`, l.sectionName || l.sectionId || ''))
+    return [...map.values()].sort((a, b) =>
+      a.gradeLevel.localeCompare(b.gradeLevel) || a.section.localeCompare(b.section))
+  } catch { return [] }
 }
 
 export function getAttendanceForMonth(campusKey, gradeLevel, section, schoolYear, monthName) {
@@ -786,6 +784,58 @@ export async function exportSF10(campusKey, gradeLevel, section, schoolYear) {
   const wb   = (() => { const w = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(w, buildSF10Sheet(data), 'SF10'); return w })()
   XLSX.writeFile(wb, `SF10_${(gradeLevel||'').replace(/\W/g,'_')}_${(section||'').replace(/\W/g,'_')}_${schoolYear}.xlsx`)
   return data.students.length
+}
+
+// ─────────────────────────────────────────────────────────────────
+// CUSTOM FORMS (Settings → Form Templates → Add Form). Filled only from the school's own file and
+// its Map fields mapping: a custom form has no automatic layout to fall back on.
+// ─────────────────────────────────────────────────────────────────
+
+/** The campus's custom forms (own + shared), Basic Ed only. `campus` = key or name. */
+export function getCustomFormsForCampus(campus) {
+  return customFormsForCampus(getCustomFormTypes(), campus)
+}
+
+/**
+ * Can Teacher Forms export this custom form? 'ready' | 'noFile' | 'notMapped'.
+ * A mapping saved for other settings (kind or list layout changed later) counts as not mapped.
+ */
+export function customFormStatus(form, campus) {
+  const tmpl = getFormTemplate(form.id, campus)
+  const fileData = tmpl?.fileData || tmpl?.data
+  if (!fileData || !String(fileData).includes('base64,')) return 'noFile'
+  return mappingMatchesForm(tmpl.mapping, form) ? 'ready' : 'notMapped'
+}
+
+/**
+ * One sheet per learner: the class values plus that learner's own, named after the learner.
+ * Pure (exported for tests).
+ */
+export function perLearnerSheets(context) {
+  return (context.learners || []).map((l, i) => ({
+    sheetName: l.name || [l.lastName, l.firstName].filter(Boolean).join(', ') || `Learner ${i + 1}`,
+    cells: { ...context.cells, ...l, rowNo: i + 1 },
+  }))
+}
+
+/** Fill and download a custom form for one section. Returns { count, note }. */
+export async function exportCustomForm(form, campus, gradeLevel, section, schoolYear, { month = '', campusName = '' } = {}) {
+  const f = normaliseCustomForm(form)
+  if (customFormStatus(f, campus) !== 'ready') throw new Error(`${f.label} is not ready: upload its file and map its fields in Settings → Form Templates.`)
+  const tmpl = getFormTemplate(f.id, campus)
+  const fileData = tmpl.fileData || tmpl.data
+  const context = buildFormContext(campus, gradeLevel, section, schoolYear, { month: f.needsMonth ? month : '', campusName })
+  const safe = (v) => String(v || '').replace(/\W+/g, '_')
+  const fileName = `${safe(f.label)}_${safe(gradeLevel)}_${safe(section)}${f.needsMonth && month ? `_${month}` : ''}_${schoolYear}.xlsx`
+  if (f.kind === 'perLearner') {
+    const sheets = perLearnerSheets(context)
+    if (!sheets.length) return { count: 0, note: 'This section has no learners, so there was nothing to export.' }
+    const { workbook } = await fillTemplateWorkbook(fileData, tmpl.mapping, sheets)
+    await downloadWorkbook(workbook, fileName)
+    return { count: sheets.length, note: '' }
+  }
+  const note = await exportFromTemplate(f.id, { ...tmpl, fileData }, context, fileName)
+  return { count: context.learners.length, note }
 }
 
 export function hasTemplate(formId, campusKey) {

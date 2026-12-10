@@ -23,11 +23,13 @@ import GroupedSelect    from '../components/GroupedSelect'
 import { PageSkeleton, useToast, ToastContainer } from '../components/UIComponents'
 import {
   FORM_TYPES, MONTHS,
-  getSectionStudents, getTeacherSections,
+  getSectionStudents, getTeacherSections, getAvailableSections,
   buildSF1Data, buildSF2Data, buildSF5Data, buildSF8Data, buildSF9Data, buildSF10Data,
   exportSF1, exportSF2, exportSF5, exportSF8, exportSF9, exportSF10,
   hasTemplate, getPeriodTypeForSchoolYear, describeForm,
+  getCustomFormsForCampus, customFormStatus, exportCustomForm,
 } from '../utils/teacherFormsBridge'
+import { describeCustomForm } from '../config/customForms'
 
 // ── Icon map ───────────────────────────────────────────────────────
 const ICON_MAP = {
@@ -256,6 +258,10 @@ export default function TeacherForms() {
   const ownCampus    = user?.campus && user.campus !== 'all' ? user.campus : ''
   const headerCampus = campuses?.find(c => c.key === campusFilter)?.name || ''
   const userCampus   = ownCampus || headerCampus
+  const isTeacher    = user?.role === 'teacher'
+  // The school's own forms (Settings → Form Templates → Add Form) for this campus, Basic Ed only.
+  // Only forms with an uploaded file and saved mapping can be exported; the others show what is missing.
+  const customForms = useMemo(() => (userCampus ? getCustomFormsForCampus(userCampus) : []), [userCampus])
   const [selectedSY,      setSelectedSY]      = useState(currentSchoolYear || '2025-2026')
   // Each campus keeps its own school years: switching campus moves to that campus's current year
   useEffect(() => {
@@ -276,7 +282,12 @@ export default function TeacherForms() {
     if (!userCampus) { setSections([]); setSelectedGrade(''); setSelectedSection(''); return }
     // SF1–SF10 are DepEd forms: Basic Ed sections only. College classes stay in e-Class Record;
     // CHED forms belong to custom forms marked for college.
-    const teacherSections = getTeacherSections(userCampus, selectedSY, user?.id || user?.email)
+    // A teacher sees only the classes they teach or advise. Other roles that open this page
+    // (Tech Admin, registrar, principal) see every section of the campus.
+    const campusKey = campuses?.find(c => c.name === userCampus)?.key || userCampus
+    const teacherSections = (isTeacher
+      ? getTeacherSections(campusKey, selectedSY, { id: user?.id, name: user?.name, email: user?.email })
+      : getAvailableSections(userCampus, selectedSY))
       .filter(s => isBasicGrade(s.gradeLevel))
     setSections(teacherSections)
     // Auto-select first section if only one
@@ -287,7 +298,7 @@ export default function TeacherForms() {
       setSelectedGrade('')
       setSelectedSection('')
     }
-  }, [userCampus, selectedSY, user?.id, user?.email, isBasicGrade])
+  }, [userCampus, selectedSY, user?.id, user?.name, user?.email, isTeacher, campuses, isBasicGrade])
 
   // Unique grade levels from teacher's sections only
   const gradeLevels = useMemo(() => {
@@ -318,11 +329,13 @@ export default function TeacherForms() {
       if (formId === 'sf8')  data = buildSF8Data(campusKey, gradeLevel, section, selectedSY)
       if (formId === 'sf9')  data = buildSF9Data(campusKey, gradeLevel, section, selectedSY)
       if (formId === 'sf10') data = buildSF10Data(campusKey, gradeLevel, section, selectedSY)
+      // A custom form previews the class list it is filled from
+      if (customForms.some(f => f.id === formId)) data = buildSF1Data(campusKey, gradeLevel, section, selectedSY)
       setPreviewData(data)
     } catch (err) {
       addToast(`Preview error: ${err.message}`, 'error')
     }
-  }, [userCampus, selectedGrade, selectedSection, selectedSY, selectedMonth])
+  }, [userCampus, selectedGrade, selectedSection, selectedSY, selectedMonth, customForms])
 
   const handleExport = useCallback(async (formId) => {
     setExporting(formId)
@@ -337,17 +350,20 @@ export default function TeacherForms() {
       if (formId === 'sf8')  result = await exportSF8(campusKey, gradeLevel, section, selectedSY)
       if (formId === 'sf9')  result = await exportSF9(campusKey, gradeLevel, section, selectedSY)
       if (formId === 'sf10') result = await exportSF10(campusKey, gradeLevel, section, selectedSY)
+      const custom = customForms.find(f => f.id === formId)
+      if (custom) result = await exportCustomForm(custom, campusKey, gradeLevel, section, selectedSY, { month: selectedMonth, campusName: userCampus })
       // SF2/SF5 return { count, note } (the note names learners left off the form); the others a count
       const count = typeof result === 'object' ? result.count : result
       const note  = typeof result === 'object' ? result.note  : ''
-      addToast(`${FORM_TYPES.find(f => f.id === formId)?.label} exported — ${count} student${count !== 1 ? 's' : ''}.`, 'success')
+      const label = FORM_TYPES.find(f => f.id === formId)?.label || custom?.label || 'Form'
+      addToast(`${label} exported — ${count} student${count !== 1 ? 's' : ''}.`, 'success')
       if (note) addToast(note, 'warning')
     } catch (err) {
       addToast(`Export failed: ${err.message}`, 'error')
     } finally {
       setExporting(null)
     }
-  }, [userCampus, selectedGrade, selectedSection, selectedSY, selectedMonth])
+  }, [userCampus, selectedGrade, selectedSection, selectedSY, selectedMonth, customForms])
 
   useEffect(() => {
     const t = setTimeout(() => setLoading(false), 150)
@@ -388,6 +404,11 @@ export default function TeacherForms() {
           <span className="text-xs text-[var(--color-text-muted)]">Campus:</span>
           <span className="text-xs font-semibold text-[var(--color-text-primary)]">{userCampus || 'None chosen'}</span>
         </div>
+        {userCampus && isTeacher && sections.length === 0 && (
+          <p className="mb-3 px-1 text-xs text-[var(--color-text-secondary)] flex items-center gap-1.5" role="status">
+            <Info className="w-3.5 h-3.5 shrink-0" /> You have no classes this school year. Your forms appear here once Subject Load assigns you a subject or an advisory class.
+          </p>
+        )}
         {!userCampus && (
           <p className="mb-3 px-1 text-xs text-[var(--color-text-secondary)] flex items-center gap-1.5" role="status">
             <Info className="w-3.5 h-3.5 shrink-0" /> Choose a campus from the Campus menu at the top of the page to see its sections.
@@ -414,7 +435,7 @@ export default function TeacherForms() {
               value={selectedGrade || 'all'}
               onChange={v => { setSelectedGrade(v === 'all' ? '' : v); setSelectedSection('') }}
               options={gradeOptions}
-              placeholder={!userCampus ? 'Choose a campus first' : sections.length === 0 ? 'No sections found' : 'Select grade level'}
+              placeholder={!userCampus ? 'Choose a campus first' : sections.length === 0 ? (isTeacher ? 'No classes assigned to you' : 'No sections found') : 'Select grade level'}
               disabled={!userCampus || sections.length === 0}
             />
           </div>
@@ -430,7 +451,7 @@ export default function TeacherForms() {
             />
           </div>
           <div>
-            <p className="form-label mb-1">Month <span className="font-normal normal-case">(SF2 only)</span></p>
+            <p className="form-label mb-1">Month <span className="font-normal normal-case">({customForms.some(f => f.needsMonth) ? "SF2 and per-month forms" : "SF2 only"})</span></p>
             <GroupedSelect
               hideAll
               value={selectedMonth}
@@ -441,7 +462,7 @@ export default function TeacherForms() {
         </div>
         <p className="mt-2 text-xs text-[var(--color-text-muted)]">
           <Info className="inline w-3 h-3 mr-1" />
-          Month filter applies to SF2 only. All other forms use the full school year.
+          Month filter applies to SF2{customForms.some(f => f.needsMonth) ? ' and forms marked "per month"' : ' only'}. All other forms use the full school year.
         </p>
       </div>
 
@@ -528,6 +549,67 @@ export default function TeacherForms() {
                   ) : (
                     <><Download className="w-3.5 h-3.5" /> Export</>
                   )}
+                </button>
+              </div>
+            </div>
+          )
+        })}
+        {customForms.map(form => {
+          const status = customFormStatus(form, userCampus)
+          const ready = status === 'ready'
+          const isExporting = exporting === form.id
+          const isPreviewing = previewing === form.id
+          const disabledWhy = !ready
+            ? (status === 'noFile' ? 'Its Excel file is not uploaded yet' : 'Its fields are not mapped yet')
+            : !canExport ? 'Select a grade level and section first' : ''
+          return (
+            <div key={`custom-${form.id}`}
+                 className="bg-[var(--color-bg-card)] rounded-2xl border border-[var(--color-border)] shadow-sm overflow-hidden flex flex-col">
+              <div className="p-4 bg-[var(--color-bg-subtle)]">
+                <div className="flex items-start gap-3">
+                  <div className="p-2.5 rounded-xl bg-[var(--color-bg-card)] text-[var(--color-text-secondary)]">
+                    <FileText className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-[var(--color-text-primary)]">{form.label}</h3>
+                    <p className="text-xs text-[var(--color-text-muted)] mt-0.5 leading-snug">{form.description}</p>
+                    <p className="text-[10px] text-[var(--color-text-muted)] mt-1">{describeCustomForm(form)}{form.needsMonth ? ` · ${selectedMonth}` : ''}</p>
+                  </div>
+                </div>
+                <div className="mt-3 flex items-center gap-2 flex-wrap">
+                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${ready
+                    ? 'bg-[var(--color-success-light)] text-[var(--color-success-text)]'
+                    : 'bg-[var(--color-warning-light)] text-[var(--color-warning-text)]'}`}>
+                    {ready ? <CheckCircle className="w-3 h-3" /> : <AlertCircle className="w-3 h-3" />}
+                    {ready ? "School's own form" : status === 'noFile' ? 'No file yet' : 'Not mapped yet'}
+                  </span>
+                  {!ready && <span className="text-[10px] text-[var(--color-text-muted)]">Ask the Tech Admin: Settings → Form Templates</span>}
+                </div>
+              </div>
+
+              {isPreviewing && (
+                <div className="border-t border-[var(--color-border)]">
+                  <div className="flex items-center justify-between px-4 py-2.5 bg-[var(--color-bg-subtle)]">
+                    <span className="text-xs font-semibold text-[var(--color-text-primary)]">
+                      Preview · {previewData?.students?.length ?? 0} student{(previewData?.students?.length ?? 0) !== 1 ? 's' : ''}
+                    </span>
+                    <button onClick={() => { setPreviewing(null); setPreviewData(null) }}
+                      className="text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition">Close</button>
+                  </div>
+                  <div className="max-h-64 overflow-y-auto">
+                    <PreviewTable formId="custom" data={previewData} />
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-auto p-3 flex items-center gap-2 border-t border-[var(--color-border)]">
+                <button onClick={() => buildPreview(form.id)} disabled={isExporting || !canExport} title={!canExport ? 'Select a grade level and section first' : ''}
+                  className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] transition disabled:opacity-50">
+                  <Eye className="w-3.5 h-3.5" /> {isPreviewing ? 'Refresh' : 'Preview'}
+                </button>
+                <button onClick={() => handleExport(form.id)} disabled={isExporting || !canExport || !ready} title={disabledWhy}
+                  className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl bg-[var(--color-action)] text-[var(--color-action-contrast)] hover:bg-[var(--color-action-hover)] transition disabled:opacity-50">
+                  {isExporting ? <><Loader className="w-3.5 h-3.5 animate-spin" /> Exporting…</> : <><Download className="w-3.5 h-3.5" /> Export</>}
                 </button>
               </div>
             </div>

@@ -310,6 +310,8 @@ export function mappingProblems(mapping, fields) {
   const out = []
   const labelOf = (key) => fields?.lists?.find(l => l.key === key)?.label || key
   const lists = mapping?.lists || []
+  // A per-learner form has no lists: it needs at least one value placed on the sheet
+  if (mapping?.perLearner && !Object.values(mapping.cells || {}).some(Boolean)) out.push('Place at least one value on the sheet.')
   for (const l of lists) {
     if (!l.startRow || !l.endRow) out.push(`${labelOf(l.key)}: set the first and last row.`)
     else if (l.endRow < l.startRow) out.push(`${labelOf(l.key)}: the last row is above the first row.`)

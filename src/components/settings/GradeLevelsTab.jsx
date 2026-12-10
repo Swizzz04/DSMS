@@ -11,8 +11,8 @@
  * No native selects, no window.confirm, colors from CSS variables only.
  */
 
-import { useMemo, useState } from 'react'
-import { Plus, X, ChevronDown, Lock, RotateCcw, Save, Info, Trash2 } from 'lucide-react'
+import { useMemo, useState, useEffect } from 'react'
+import { Plus, X, ChevronDown, Lock, RotateCcw, Save, Info, Trash2, Check } from 'lucide-react'
 import { ConfirmDialog } from '../UIComponents'
 import SortableList from '../SortableList'
 import { normalizeCapacity, DEFAULT_SECTION_CAPACITY, MIN_SECTION_CAPACITY, MAX_SECTION_CAPACITY } from '../../config/appConfig'
@@ -176,6 +176,7 @@ export default function GradeLevelsTab({
   const [renaming, setRenaming] = useState(null)    // { g, i|null, text }
   const [showReset, setShowReset] = useState(false)
   const [error, setError] = useState('')
+  const [justSaved, setJustSaved] = useState(false)   // "Saved ✓" on the button until the next edit
   const [newProgram, setNewProgram] = useState('')
   const [programError, setProgramError] = useState('')
   const [removeProgram, setRemoveProgram] = useState(null)
@@ -186,6 +187,8 @@ export default function GradeLevelsTab({
     || Object.keys(draftSections).some(k => !sameLists(draftSections[k], savedSectionsOf(k)))
     || Object.keys(draftCap).some(k => (normalizeCapacity(draftCap[k]) ?? null) !== (savedCapOf(k) ?? null))
     || (draftDefault !== null && (normalizeCapacity(draftDefault) ?? null) !== (savedDefault ?? null))
+  // Any edit after a save turns "Saved" back into Save (and undoing it shows "No changes")
+  useEffect(() => { if (dirty) setJustSaved(false) }, [dirty])
   const savedLevels = useMemo(() => new Set(saved.flatMap(g => g.options)), [saved])
 
   const lockedCount = (level) => (savedLevels.has(level) ? (enrolled[level] || 0) : 0)
@@ -368,6 +371,7 @@ export default function GradeLevelsTab({
     setDraft(clone(cleaned)); setSaved(clone(cleaned)); setSavedYears(y => ({ ...y, ...draftYears })); setDraftYears({})
     setSavedSections(sections); setDraftSections({}); setError('')
     setSavedCap(capacity); setDraftCap({}); setSavedDefaultState(nextDefault); setDraftDefault(null)
+    setJustSaved(true)
     addToast?.(`Grade levels saved for ${campusName}.`, 'success')
   }
 
@@ -397,8 +401,13 @@ export default function GradeLevelsTab({
             <button onClick={() => { setDraft(clone(saved)); setDraftYears({}); setDraftSections({}); setDraftCap({}); setDraftDefault(null); setSectionError(''); setError(''); setYearError({}); setRenaming(null); setRenamingYear(null) }} disabled={!dirty} className={btnOutline}>
               Discard
             </button>
-            <button onClick={save} disabled={!dirty} className={btnPrimary}>
-              <Save className="w-3.5 h-3.5" /> Save
+            {/* The label says why Save is off, so a grey button is never mistaken for "still saving" */}
+            <button onClick={save} disabled={!dirty} className={btnPrimary} aria-live="polite">
+              {dirty
+                ? <><Save className="w-3.5 h-3.5" /> Save</>
+                : justSaved
+                  ? <><Check className="w-3.5 h-3.5" /> Saved</>
+                  : 'No changes'}
             </button>
           </div>
         </div>
