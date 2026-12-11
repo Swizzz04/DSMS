@@ -739,6 +739,43 @@ button, a, [role="button"] {
 .btn:disabled               { opacity: 0.55; cursor: not-allowed; }
 .btn:focus-visible          { outline: 2px solid var(--color-action); outline-offset: 2px; }
 
+/* ── Focus rings (every page) ─────────────────────
+   Pages use Tailwind's focus:ring-primary (134 places). The default primary is a
+   near-white (#F3F2EE light / #0B0B0C dark), about 1.1:1 against the card, so
+   keyboard users could not see where they were. Every such ring now uses
+   --color-focus-ring: the action colour, which is kept at 3:1 or more against the
+   card for any school's brand colours (the same colour .btn:focus-visible uses).
+   A button clicked with the mouse shows no ring; a field always does. */
+:root { --color-focus-ring: var(--color-action); }
+:is(.focus\:ring-primary, .focus\:ring-primary\/20):focus,
+.focus-visible\:ring-primary:focus-visible {
+  --tw-ring-color: var(--color-focus-ring);
+}
+button:is(.focus\:ring-primary, .focus\:ring-primary\/20):focus:not(:focus-visible) {
+  --tw-ring-shadow: 0 0 #0000;
+}
+/* One class for new code: a visible ring for keyboard focus only */
+.focus-ring:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+/* ── Control sizes ────────────────────────────────
+   Buttons at least 40px tall (44px on phones, where fingers mis-tap). */
+.btn { min-height: 2.5rem; }
+@media (max-width: 639px) {
+  .btn { min-height: 2.75rem; }
+}
+/* A square icon-only button (close X, menu): 44px target. No display here on purpose:
+   it must not override lg:hidden / sm:hidden on the same button (a button centres its
+   icon by itself). */
+.icon-btn {
+  min-width: 2.75rem; min-height: 2.75rem;
+  border-radius: var(--radius-md);
+}
+/* A dialog that took focus itself (nothing to type in) shows no outline */
+:is([role="dialog"], [role="alertdialog"])[tabindex="-1"]:focus { outline: none; }
+
 /* Main action button. Uses the ACTION tokens (themeInitializer.js actionFill):
    brand primary when visible on the card, else the selected-state colour. */
 .btn-primary {

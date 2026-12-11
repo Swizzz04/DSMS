@@ -324,9 +324,9 @@ export default function Sidebar({ isOpen, toggleSidebar }) {
           {/* Mobile close button */}
           <button
             onClick={toggleSidebar}
-            className="lg:hidden"
+            aria-label="Close menu"
+            className="lg:hidden icon-btn"
             style={{
-              padding:         6,
               borderRadius:    'var(--radius-sm)',
               color:           'var(--color-text-muted)',
               background:      'none',

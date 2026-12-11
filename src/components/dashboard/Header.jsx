@@ -72,7 +72,8 @@ export default function Header({ toggleSidebar }) {
         {/* Hamburger — mobile only */}
         <button
           onClick={toggleSidebar}
-          className="p-2 rounded-[var(--radius-md)] transition-colors lg:hidden"
+          aria-label="Open menu"
+          className="icon-btn transition-colors lg:hidden"
           style={{ color: 'var(--color-text-secondary)' }}
           onMouseEnter={e => {
             e.currentTarget.style.backgroundColor = 'var(--color-bg-subtle)'
@@ -83,7 +84,7 @@ export default function Header({ toggleSidebar }) {
             e.currentTarget.style.color           = 'var(--color-text-secondary)'
           }}
         >
-          <Menu className="w-5 h-5" />
+          <Menu aria-hidden="true" className="w-5 h-5" />
         </button>
 
         <div className="flex-1" />
@@ -101,7 +102,10 @@ export default function Header({ toggleSidebar }) {
               {/* Trigger button */}
               <button
                 onClick={() => { setShowCampusPicker(v => !v); setShowDropdown(false) }}
-                className="flex items-center gap-1.5 rounded-[var(--radius-md)] border transition-all px-2.5 py-2"
+                aria-haspopup="true"
+                aria-expanded={showCampusPicker}
+                aria-label={campusFilter !== 'all' ? undefined : 'Choose a campus'}
+                className="min-h-[2.5rem] flex items-center gap-1.5 rounded-[var(--radius-md)] border transition-all px-2.5 py-2"
                 style={
                   campusFilter !== 'all'
                     ? { backgroundColor: 'var(--color-action)', color: 'var(--color-action-contrast)', borderColor: 'var(--color-action)' }
@@ -148,7 +152,8 @@ export default function Header({ toggleSidebar }) {
                   </p>
                   <button
                     onClick={() => setShowCampusPicker(false)}
-                    className="sm:hidden p-1 rounded transition-colors"
+                    aria-label="Close"
+                    className="sm:hidden icon-btn transition-colors"
                     style={{ color: 'var(--color-text-muted)' }}
                   >
                     <X className="w-4 h-4" />
@@ -188,7 +193,10 @@ export default function Header({ toggleSidebar }) {
             {/* Avatar + name trigger */}
             <button
               onClick={() => { setShowDropdown(v => !v); setShowCampusPicker(false) }}
-              className="flex items-center gap-1.5 p-1 rounded-[var(--radius-md)] transition-colors"
+              aria-haspopup="true"
+              aria-expanded={showDropdown}
+              aria-label="Account menu"
+              className="min-h-[2.75rem] flex items-center gap-1.5 p-1 rounded-[var(--radius-md)] transition-colors"
               onMouseEnter={e => e.currentTarget.style.backgroundColor = 'var(--color-bg-subtle)'}
               onMouseLeave={e => e.currentTarget.style.backgroundColor = 'transparent'}
             >
