@@ -16,7 +16,7 @@
  *  - No gradients, no shadow-2xl, no hover:scale, no backdrop-blur
  * ─────────────────────────────────────────────────────────────────
  */
-import { useState, useEffect, useCallback, useRef, useLayoutEffect } from 'react'
+import { useState, useEffect, useCallback, useRef, useLayoutEffect, useId } from 'react'
 import { createPortal } from 'react-dom'
 import {
   FileText, Users, DollarSign, BarChart3, Search,
@@ -38,15 +38,68 @@ import {
 // ─────────────────────────────────────────────────────────────────
 const MODAL_EXIT_MS = 180
 
-// ── Keyboard: Esc closes the top-most modal, Enter confirms it ──
+// ── Keyboard: Esc closes the top-most modal, Enter confirms it, Tab stays inside ──
 // Open modals register in a stack; one window listener serves the top one.
+//  - Focus: on open, focus moves into the modal (a field with autoFocus or
+//    [data-autofocus]; on a danger dialog its Cancel button; else the first field;
+//    else the dialog itself). On close it returns to the button that opened it.
+//  - Tab / Shift+Tab cycle inside the top modal. A dropdown or calendar opened from
+//    it ([data-popover-portal], rendered at the end of <body>) handles its own keys.
+//  - Screen readers: the dialog gets role="dialog", aria-modal and a name from its
+//    first heading, when the page's markup doesn't already give them.
 //  - Esc: runs the modal's onClose, or clicks its header X ([aria-label="Close"]),
 //    or a Cancel / Close / Back / Done button.
 //  - Enter: only from a plain text field (or when nothing is focused), and only if
 //    nothing else already handled the key. Clicks the modal's primary button
 //    ([data-modal-primary], else the last .btn-primary) when it is enabled.
 //    Buttons, links, textareas, dropdowns and forms keep their own Enter behaviour.
+//    A danger dialog ([data-modal-danger]: Delete, Reject …) is never confirmed by
+//    Enter unless its confirm button itself has focus.
 const modalStack = []
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]'
+
+/** Visible, enabled controls inside an element, in Tab order. */
+export function focusablesIn(el) {
+  if (!el) return []
+  return [...el.querySelectorAll(FOCUSABLE)].filter(n =>
+    !n.closest('[inert], [aria-hidden="true"]') && (n.offsetParent !== null || n.getClientRects().length > 0))
+}
+
+/** The modal's dialog box: an element the page marked, else .modal-panel, else its outer box. */
+function dialogOf(host) {
+  return host.querySelector('[role="dialog"], [role="alertdialog"]') || host.querySelector('.modal-panel') || host.firstElementChild
+}
+
+/** Give the dialog its role and name when the page's markup didn't. */
+function labelDialog(dialog) {
+  if (!dialog) return
+  if (!dialog.getAttribute('role')) dialog.setAttribute('role', 'dialog')
+  if (!dialog.hasAttribute('aria-modal')) dialog.setAttribute('aria-modal', 'true')
+  if (!dialog.hasAttribute('aria-labelledby') && !dialog.hasAttribute('aria-label')) {
+    const heading = dialog.querySelector('h1, h2, h3, h4')
+    if (heading) {
+      if (!heading.id) heading.id = `modal-title-${Math.random().toString(36).slice(2, 9)}`
+      dialog.setAttribute('aria-labelledby', heading.id)
+    }
+  }
+}
+
+/** Where focus goes when a modal opens (see the notes above). */
+function initialFocusOf(host, dialog) {
+  const marked = host.querySelector('[data-autofocus]:not(:disabled), [autofocus]:not(:disabled)')
+  if (marked) return marked
+  if (host.querySelector('[data-modal-danger]')) {
+    const cancel = closeButtonOf(host)
+    if (cancel) return cancel
+  }
+  // On a touch screen a focused field opens the on-screen keyboard over the modal, so there
+  // the dialog itself takes focus (a screen reader still announces it)
+  const touch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches
+  const field = !touch && focusablesIn(host).find(n => /^(INPUT|SELECT|TEXTAREA)$/.test(n.tagName) || n.getAttribute('role') === 'combobox')
+  if (field) return field
+  if (dialog && !dialog.hasAttribute('tabindex')) dialog.setAttribute('tabindex', '-1')
+  return dialog
+}
 const CLOSE_LABEL = /^(cancel|close|back|done|no|not now)$/i
 const NON_ENTER_INPUT = /^(button|submit|reset|checkbox|radio|file|range|color|image)$/i
 
@@ -81,14 +134,30 @@ function onModalKeyDown(e) {
     return
   }
 
+  if (e.key === 'Tab') {
+    const active = document.activeElement
+    if (active?.closest?.('[data-popover-portal]')) return     // an open dropdown / calendar handles Tab
+    const list = focusablesIn(host)
+    if (!list.length) { e.preventDefault(); return }
+    const first = list[0], last = list[list.length - 1]
+    if (!host.contains(active)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); return }
+    if (e.shiftKey && (active === first || active === dialogOf(host))) { e.preventDefault(); last.focus() }
+    else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus() }
+    return
+  }
+
   if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
     const t = e.target
     const tag = t?.tagName
     const inModal = host.contains(t)
-    // Focus still on the page behind the modal (e.g. the button that opened it) counts as idle
-    const idle = t === document.body || !t || (!inModal && !/^(INPUT|TEXTAREA|SELECT)$/.test(tag) && !t.isContentEditable)
+    // Nothing focused counts as idle. (Focus left on the page behind the modal no longer
+    // counts: focus moves into the modal when it opens, so a stray second Enter on the
+    // button that opened it cannot confirm.)
+    const idle = t === document.body || !t
     const textField = inModal && tag === 'INPUT' && !NON_ENTER_INPUT.test(t.type || 'text')
-    if (!(textField || idle || (inModal && t.getAttribute?.('role') === 'dialog'))) return
+    if (!(textField || idle || (inModal && /^(dialog|alertdialog)$/.test(t.getAttribute?.('role') || '')))) return
+    // A danger dialog is confirmed only by its own button (a focused button clicks itself)
+    if (host.querySelector('[data-modal-danger]') && !top.propsRef.current.onEnter) return
     if (e.repeat) { e.preventDefault(); return }          // a held key must not confirm
     if (textField && t.closest('form')) return          // native form submit handles it
     if (textField && (t.getAttribute('role') === 'combobox' || t.getAttribute('aria-expanded') === 'true')) return
@@ -113,6 +182,27 @@ function ModalPortalInner({ children, onClose, onEnter }) {
       const i = modalStack.indexOf(entry)
       if (i >= 0) modalStack.splice(i, 1)
       if (!modalStack.length) window.removeEventListener('keydown', onModalKeyDown)
+    }
+  }, [])
+
+  // Focus: into the modal on open, back to the button that opened it on close
+  const openerRef = useRef(null)
+  useLayoutEffect(() => {
+    const host = hostRef.current
+    openerRef.current = document.activeElement && document.activeElement !== document.body ? document.activeElement : null
+    labelDialog(host && dialogOf(host))
+    const raf = requestAnimationFrame(() => {
+      if (!host?.isConnected || host.contains(document.activeElement)) return   // a field with autoFocus already has it
+      try { initialFocusOf(host, dialogOf(host))?.focus({ preventScroll: true }) } catch { /* focus is best effort */ }
+    })
+    return () => {
+      cancelAnimationFrame(raf)
+      const opener = openerRef.current
+      const active = document.activeElement
+      // Only when focus was in this modal (or is lost), so closing never steals focus from elsewhere
+      if (opener?.isConnected && (!active || active === document.body || host?.contains(active))) {
+        setTimeout(() => { try { opener.focus({ preventScroll: true }) } catch { /* the opener may be gone */ } }, 0)
+      }
     }
   }, [])
 
@@ -526,6 +616,7 @@ export function ConfirmDialog({
   danger = false,
   loading = false,
 }) {
+  const titleId = useId(), messageId = useId()
   useEffect(() => {
     if (open) document.body.classList.add('modal-open')
     else document.body.classList.remove('modal-open')
@@ -534,16 +625,24 @@ export function ConfirmDialog({
 
   if (!open) return null
   return (
-    <ModalPortal onClose={loading ? () => {} : onCancel} onEnter={loading ? () => {} : onConfirm}>
+    // A danger dialog (Delete, Reject …) is never confirmed by Enter: focus starts on
+    // Cancel, and only the confirm button itself confirms it.
+    <ModalPortal onClose={loading ? () => {} : onCancel} onEnter={danger ? undefined : (loading ? () => {} : onConfirm)}>
     <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 animate-fade-in">
       {/* Backdrop — no backdrop-blur */}
       <div
         className="absolute inset-0"
         style={{ backgroundColor: 'var(--color-overlay)' }}
         onClick={onCancel}
+        aria-hidden="true"
       />
       {/* Panel */}
       <div
+        role={danger ? 'alertdialog' : 'dialog'}
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={messageId}
+        {...(danger ? { 'data-modal-danger': true } : {})}
         className="relative rounded-[var(--radius-2xl)] p-6 w-full max-w-sm animate-scale-in"
         style={{
           backgroundColor: 'var(--color-bg-card)',
@@ -563,18 +662,20 @@ export function ConfirmDialog({
           />
         </div>
         <h3
+          id={titleId}
           className="text-lg font-bold text-center mb-2"
           style={{ color: 'var(--color-text-primary)' }}
         >
           {title}
         </h3>
         <p
+          id={messageId}
           className="text-sm text-center leading-relaxed mb-6"
           style={{ color: 'var(--color-text-muted)' }}
         >
           {message}
         </p>
-        <div className="flex gap-3">
+        <div className="modal-actions flex gap-3">
           <button
             onClick={onCancel}
             disabled={loading}
@@ -625,6 +726,7 @@ export function TypeToConfirmDialog({
   loading = false,
 }) {
   const [typed, setTyped] = useState('')
+  const titleId = useId(), inputId = useId()
 
   useEffect(() => {
     if (open) document.body.classList.add('modal-open')
@@ -647,8 +749,12 @@ export function TypeToConfirmDialog({
         className="absolute inset-0"
         style={{ backgroundColor: 'var(--color-overlay)' }}
         onClick={onCancel}
+        aria-hidden="true"
       />
       <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
         className="relative rounded-[var(--radius-2xl)] p-6 w-full max-w-sm animate-scale-in"
         style={{
           backgroundColor: 'var(--color-bg-card)',
@@ -663,6 +769,7 @@ export function TypeToConfirmDialog({
           <AlertCircle className="w-7 h-7" style={{ color: 'var(--color-error)' }} />
         </div>
         <h3
+          id={titleId}
           className="text-lg font-bold text-center mb-2"
           style={{ color: 'var(--color-text-primary)' }}
         >
@@ -675,26 +782,28 @@ export function TypeToConfirmDialog({
           {message}
         </p>
         <label
+          htmlFor={inputId}
           className="block text-xs font-semibold mb-1.5"
           style={{ color: 'var(--color-text-secondary)' }}
         >
           Type <span style={{ color: 'var(--color-text-primary)' }}>{matchText}</span> to confirm{matchLabel ? ` (${matchLabel})` : ''}
         </label>
         <input
+          id={inputId}
           type="text"
           value={typed}
           onChange={e => setTyped(e.target.value)}
           disabled={loading}
           autoComplete="off"
           autoFocus
-          className="w-full px-3 py-2.5 text-sm rounded-[var(--radius-md)] mb-5 outline-none focus:ring-2"
+          className="w-full px-3 py-2.5 text-sm rounded-[var(--radius-md)] mb-5 outline-none focus:ring-2 focus:ring-primary"
           style={{
             background: 'var(--color-bg-subtle)',
             color: 'var(--color-text-primary)',
             border: '1.5px solid var(--color-border)',
           }}
         />
-        <div className="flex gap-3">
+        <div className="modal-actions flex gap-3">
           <button
             onClick={onCancel}
             disabled={loading}

@@ -41,6 +41,13 @@
  *   groups       {label, options: {value,label}[]}[]  grouped options
  *   disabled     bool (whole control). An option may also carry `disabled: true` (shown greyed, not selectable).
  *   className    string          extra classes on wrapper div
+ *   id           string          id of the trigger, so <label htmlFor={id}> names it (tapping the label opens it)
+ *   ariaLabel    string          its name when there is no visible label
+ *   ariaLabelledby string        id of an element that names it
+ *
+ * Keyboard (select-only combobox, WAI-ARIA pattern): focus stays on the trigger.
+ *   Enter / Space / Alt+Down open · Up / Down move · Home / End · type letters to jump ·
+ *   Enter / Space choose · Esc closes · Tab closes and moves on.
  *
  * Props (grade level mode — added on top of the above)
  * ─────────────────────────────────────────────────────
@@ -50,7 +57,7 @@
  *                                'registrar_college' / 'program_head' hide basic ed
  */
 
-import { useState, useRef, useEffect, useLayoutEffect } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect, useId } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, X } from 'lucide-react'
 import { useAppConfig } from '../context/AppConfigContext'
@@ -183,10 +190,20 @@ export default function GroupedSelect({
   gradeLevel   = false,
   campusFilter = 'all',
   userRole     = 'admin',
+  // naming (accessibility)
+  id,
+  ariaLabel,
+  ariaLabelledby,
+  ...rest                                         // aria-describedby / aria-invalid / aria-required (from <Field>)
 }) {
+  const ariaPass = Object.fromEntries(Object.entries(rest).filter(([k]) => k.startsWith('aria-')))
   const [open, setOpen]     = useState(false)
+  const [active, setActive] = useState(-1)       // index in `flat` of the highlighted option
   const triggerRef          = useRef(null)
   const panelRef            = useRef(null)
+  const typed               = useRef({ text: '', at: 0 })
+  const autoId              = useId()
+  const listId              = `${autoId}-list`
   const { dropPos, updatePos } = useDropdownPosition(triggerRef, open)
 
   // Grade level mode: build groups from config hook
@@ -223,6 +240,29 @@ export default function GroupedSelect({
     }
     return value
   })()
+
+  // Every choosable row in order (the "All" row first), for the keyboard
+  const flat = []
+  if (!hideAll) flat.push({ value: 'all', label: allText, disabled: false })
+  for (const g of resolvedGroups) for (const opt of g.options || []) {
+    flat.push(gradeLevel
+      ? { value: opt, label: opt, disabled: false }
+      : { value: opt.value, label: opt.label, disabled: opt.disabled === true })
+  }
+  const optionId = (i) => `${autoId}-opt-${i}`
+  const indexOf = (val) => flat.findIndex(o => o.value === val)
+  const step = (from, dir) => {
+    for (let i = from + dir; i >= 0 && i < flat.length; i += dir) if (!flat[i].disabled) return i
+    return from
+  }
+  const firstEnabled = () => step(-1, 1)
+  const lastEnabled  = () => step(flat.length, -1)
+
+  // Keep the highlighted option in view
+  useEffect(() => {
+    if (!open || active < 0) return
+    document.getElementById(optionId(active))?.scrollIntoView?.({ block: 'nearest' })
+  }, [open, active]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Close on outside click, reposition on scroll/resize
   useEffect(() => {
@@ -278,22 +318,82 @@ export default function GroupedSelect({
     return () => cancelAnimationFrame(raf)
   }, [open])
 
-  const openDropdown = () => { updatePos(); setOpen(true) }
+  const openDropdown = (at) => {
+    updatePos()
+    const current = indexOf(value)
+    setActive(at ?? (current >= 0 && !flat[current].disabled ? current : firstEnabled()))
+    setOpen(true)
+  }
   const select = (val) => { onChange?.(val); setOpen(false) }
+
+  // Type-ahead: letters typed within half a second jump to the next option starting with them
+  const typeAhead = (ch) => {
+    const now = Date.now()
+    typed.current = { text: (now - typed.current.at < 500 ? typed.current.text : '') + ch.toLowerCase(), at: now }
+    const t = typed.current.text, n = flat.length
+    if (!n) return -1
+    // One letter moves on from the current option; more letters keep refining from it
+    const from = (open ? active : indexOf(value)) + (t.length > 1 ? 0 : 1)
+    for (let k = 0; k < n; k++) {
+      const i = (((from + k) % n) + n) % n
+      if (!flat[i].disabled && String(flat[i].label).toLowerCase().startsWith(t)) return i
+    }
+    return -1
+  }
+
+  const onTriggerKeyDown = (e) => {
+    if (disabled) return
+    const k = e.key
+    if (!open) {
+      if (k === 'ArrowDown' || k === 'ArrowUp' || k === 'Enter' || k === ' ' || k === 'Home' || k === 'End') {
+        e.preventDefault()
+        openDropdown(k === 'Home' ? firstEnabled() : k === 'End' ? lastEnabled() : undefined)
+      } else if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && /\S/.test(k)) {
+        const i = typeAhead(k)
+        if (i >= 0) openDropdown(i)
+      }
+      return
+    }
+    if (k === 'ArrowDown')      { e.preventDefault(); setActive(i => step(i, 1)) }
+    else if (k === 'ArrowUp')   { e.preventDefault(); if (e.altKey) { if (active >= 0) select(flat[active].value) } else setActive(i => step(i, -1)) }
+    else if (k === 'Home')      { e.preventDefault(); setActive(firstEnabled()) }
+    else if (k === 'End')       { e.preventDefault(); setActive(lastEnabled()) }
+    else if (k === 'PageDown')  { e.preventDefault(); setActive(i => { let j = i; for (let n = 0; n < 10; n++) j = step(j, 1); return j }) }
+    else if (k === 'PageUp')    { e.preventDefault(); setActive(i => { let j = i; for (let n = 0; n < 10; n++) j = step(j, -1); return j }) }
+    else if (k === 'Enter' || k === ' ') {
+      e.preventDefault(); e.stopPropagation()          // Enter chooses here; it must not confirm a modal behind
+      if (active >= 0 && !flat[active].disabled) select(flat[active].value)
+    }
+    else if (k === 'Tab') setOpen(false)
+    else if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && /\S/.test(k)) {
+      const i = typeAhead(k)
+      if (i >= 0) setActive(i)
+    }
+  }
 
   return (
     <div className={`relative ${className}`}>
       {/* ── Trigger button ── */}
       <button
         ref={triggerRef}
+        id={id}
         type="button"
         disabled={disabled}
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-activedescendant={open && active >= 0 ? optionId(active) : undefined}
+        aria-label={ariaLabel}
+        aria-labelledby={ariaLabelledby}
         onClick={() => open ? setOpen(false) : openDropdown()}
-        className={`w-full flex items-center justify-between px-3 py-2 border
+        onKeyDown={onTriggerKeyDown}
+        {...ariaPass}
+        className={`w-full min-h-[2.5rem] flex items-center justify-between px-3 py-2 border
           rounded-lg bg-[var(--color-bg-subtle)] text-sm outline-none transition-colors
           ${disabled
             ? 'border-[var(--color-border)] opacity-50 cursor-not-allowed text-[var(--color-text-muted)]'
-            : 'border-[var(--color-border)] text-[var(--color-text-primary)] hover:border-primary/60 focus:ring-2 focus:ring-primary focus:border-transparent'
+            : 'border-[var(--color-border)] text-[var(--color-text-primary)] hover:border-[var(--color-border-strong)] focus-visible:ring-2 focus-visible:ring-[color:var(--color-focus-ring)]'
           }`}
       >
         <span className={`truncate ${value === 'all' ? 'text-[var(--color-text-muted)]' : 'font-medium'}`}>
@@ -302,11 +402,12 @@ export default function GroupedSelect({
         <div className="flex items-center gap-1 ml-2 flex-shrink-0">
           {value !== 'all' && !hideAll && (
             <X
+              aria-hidden="true"
               className="w-3.5 h-3.5 text-[var(--color-text-muted)] hover:text-[var(--color-primary-readable)] transition-colors"
               onClick={(e) => { e.stopPropagation(); select('all') }}
             />
           )}
-          <ChevronDown className={`w-4 h-4 text-[var(--color-text-muted)] transition-transform ${open ? 'rotate-180' : ''}`} />
+          <ChevronDown aria-hidden="true" className={`w-4 h-4 text-[var(--color-text-muted)] transition-transform ${open ? 'rotate-180' : ''}`} />
         </div>
       </button>
 
@@ -314,6 +415,7 @@ export default function GroupedSelect({
       {open && createPortal(
         <div
           ref={panelRef}
+          data-popover-portal
           style={{
             position: 'fixed',
             top:      dropPos.top,
@@ -326,27 +428,34 @@ export default function GroupedSelect({
             shadow-[var(--shadow-modal)] overflow-hidden
             ${dropPos.flipUp ? 'rounded-t-xl rounded-b-lg' : 'rounded-xl'}`}
         >
+          <div id={listId} role="listbox" aria-label={ariaLabel} aria-labelledby={ariaLabelledby || (ariaLabel ? undefined : id)}>
           {/* Reset / "All" option */}
           {!hideAll && (
-            <button
+            <div
+              id={optionId(0)}
+              role="option"
+              aria-selected={value === 'all'}
+              onMouseDown={e => e.preventDefault()}
               onClick={() => select('all')}
-              className={`w-full text-left px-4 py-2.5 text-sm transition-colors
+              onMouseEnter={() => setActive(0)}
+              className={`w-full text-left px-4 py-2.5 text-sm transition-colors cursor-pointer
                 ${value === 'all'
                   ? 'bg-primary/10 text-[var(--color-primary-readable)] font-semibold'
                   : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]'
-                }`}
+                } ${active === 0 ? 'ring-2 ring-inset ring-[color:var(--color-focus-ring)]' : ''}`}
             >
               {allText}
-            </button>
+            </div>
           )}
 
           {/* Grouped options */}
           <div className="overflow-y-auto" style={{ maxHeight: dropPos.maxH || 300 }}>
-            {resolvedGroups.map((group) => (
-              <div key={group.label}>
+            {resolvedGroups.map((group, gi) => (
+              <div key={group.label} role={group.label !== '__flat__' ? 'group' : undefined}
+                aria-labelledby={group.label !== '__flat__' ? `${autoId}-g-${gi}` : undefined}>
                 {/* Group header — hidden for flat (unnamed) groups */}
                 {group.label !== '__flat__' && (
-                  <div className="px-4 py-1.5 text-xs font-bold uppercase tracking-wider
+                  <div id={`${autoId}-g-${gi}`} role="presentation" className="px-4 py-1.5 text-xs font-bold uppercase tracking-wider
                     text-[var(--color-text-muted)] bg-subtle-soft sticky top-0">
                     {group.label}
                   </div>
@@ -358,22 +467,27 @@ export default function GroupedSelect({
                   const optValue = gradeLevel ? opt : opt.value
                   const optLabel = gradeLevel ? opt : opt.label
                   const optDisabled = !gradeLevel && opt.disabled === true
+                  const i = indexOf(optValue)
                   return (
-                    <button
+                    <div
                       key={optValue}
+                      id={optionId(i)}
+                      role="option"
+                      aria-selected={value === optValue}
+                      aria-disabled={optDisabled || undefined}
+                      onMouseDown={e => e.preventDefault()}
                       onClick={() => { if (!optDisabled) select(optValue) }}
-                      disabled={optDisabled}
-                      aria-disabled={optDisabled}
+                      onMouseEnter={() => { if (!optDisabled) setActive(i) }}
                       className={`w-full text-left px-4 py-2.5 text-sm transition-colors
                         ${optDisabled
                           ? 'text-[var(--color-text-muted)] opacity-60 cursor-not-allowed'
                           : value === optValue
-                            ? 'bg-primary/10 text-[var(--color-primary-readable)] font-semibold'
-                            : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]'
-                        }`}
+                            ? 'bg-primary/10 text-[var(--color-primary-readable)] font-semibold cursor-pointer'
+                            : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] cursor-pointer'
+                        } ${active === i ? 'ring-2 ring-inset ring-[color:var(--color-focus-ring)]' : ''}`}
                     >
                       {optLabel}
-                    </button>
+                    </div>
                   )
                 })}
               </div>
@@ -384,6 +498,7 @@ export default function GroupedSelect({
                 {gradeLevel ? 'No grades available' : 'No options available'}
               </p>
             )}
+          </div>
           </div>
         </div>,
         document.body
