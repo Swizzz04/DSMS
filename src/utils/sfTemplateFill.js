@@ -11,8 +11,12 @@
 //       { key: 'male', startRow: 13, endRow: 33, columns: { name: 'B', totalAbsent: 'AC' } },
 //     ],
 //     grid:  { rows: { Filipino: 32, … }, columns: { t1: 'F', t2: 'G', t3: 'H', final: 'I' } },  // SF9 grades
+//     days:  { dateRow: 11, weekdayRow: 12, firstCol: 'D', lastCol: 'AB',                       // SF2 daily columns
+//              absentMark: 'x', lateMark: 'L', excusedMark: '' },
 //   }
-// and the data has the same shape: { cells: {…}, lists: { male: [ {name, …} ] }, grid: { Filipino: { t1: 85 } } }.
+// and the data has the same shape: { cells: {…}, lists: { male: [ {name, …} ] }, grid: { Filipino: { t1: 85 } },
+//   days: ['2026-06-01', …] }. With `days`, each learner row's `attendance` ({ 'YYYY-MM-DD': status })
+// puts a mark in that day's column; present is left blank, as on the DepEd form.
 //
 // When a list has more learners than the template's rows, rows are added inside the list, styled like
 // its rows, so everyone fits and everything below moves down. One sheet can also be copied once per
@@ -133,21 +137,76 @@ function listColumnSpan(ws, row, colNumbers) {
   return [lo, hi]
 }
 
+// ── Daily columns (SF2) ──────────────────────────────────────────────────────
+
+/** The weekday letters the DepEd SF2 uses (Sunday is never a school day there). */
+const WEEKDAY_LETTERS = ['SU', 'M', 'T', 'W', 'TH', 'F', 'S']
+
+/** 'YYYY-MM-DD' → 'M', 'T', 'W', 'TH', 'F', 'S' ('' if not a date). Read as a calendar date, no time zone. */
+export function weekdayLetter(date) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date || ''))
+  return m ? WEEKDAY_LETTERS[new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()] : ''
+}
+
+/**
+ * The mapping's daily columns ready to fill, or null when the mapping has none or no dates were given:
+ * { first, last, dates } with the column numbers and the dates that fit (extra dates are left out).
+ */
+export function dayColumns(daysMap, dates) {
+  if (!daysMap?.firstCol || !daysMap?.lastCol || !Array.isArray(dates)) return null
+  const first = colToNumber(daysMap.firstCol), last = colToNumber(daysMap.lastCol)
+  if (!first || !last || last < first) return null
+  return { ...daysMap, first, last, dates: dates.slice(0, last - first + 1) }
+}
+
+/** How many dates don't fit the mapping's daily columns (0 when they all fit, or there are none). */
+export function daysLeftOut(daysMap, dates) {
+  const d = dayColumns(daysMap, dates)
+  return d ? dates.length - d.dates.length : 0
+}
+
+/** The mark for one day's status: absent and late (and excused, if the school sets one) get a mark. */
+export function dayMark(daysMap, status) {
+  const marks = {
+    absent:  daysMap?.absentMark  ?? 'x',
+    late:    daysMap?.lateMark    ?? 'L',
+    excused: daysMap?.excusedMark ?? '',
+  }
+  return marks[status] || null
+}
+
+/** Day numbers and weekday letters over the daily columns; columns with no school day are emptied. */
+export function fillDayHeader(ws, days) {
+  for (let c = days.first; c <= days.last; c++) {
+    const date = days.dates[c - days.first]
+    if (days.dateRow)    writeCell(ws, Number(days.dateRow), c, date ? Number(date.slice(8, 10)) : null)
+    if (days.weekdayRow) writeCell(ws, Number(days.weekdayRow), c, date ? weekdayLetter(date) : null)
+  }
+}
+
 /**
  * Fill one learner list. Clears the list's own rows first (a template may hold sample names), adds rows
- * when there are more learners than rows, and returns how many rows were added.
+ * when there are more learners than rows, and returns how many rows were added. With `days`
+ * (from dayColumns), each row also gets its marks in the daily columns.
  */
-export function fillList(ws, list, rows = []) {
+export function fillList(ws, list, rows = [], days = null) {
   const { startRow, endRow, columns = {} } = list
   if (!startRow || !endRow || endRow < startRow) return 0
   const capacity = endRow - startRow + 1
   const cols = Object.entries(columns).map(([field, col]) => [field, colToNumber(col)])
-  const span = cols.length ? listColumnSpan(ws, startRow, cols.map(([, c]) => c)) : null
+  const spanCols = [...cols.map(([, c]) => c), ...(days ? [days.first, days.last] : [])]
+  const span = spanCols.length ? listColumnSpan(ws, startRow, spanCols) : null
   const added = insertRowsInList(ws, startRow, endRow, Math.max(0, rows.length - capacity), span)
   const last = endRow + added
   for (let r = startRow; r <= last; r++) {
     const item = rows[r - startRow]
     for (const [field, c] of cols) writeCell(ws, r, c, item ? (item[field] ?? null) : null)
+    if (days) {
+      for (let c = days.first; c <= days.last; c++) {
+        const date = days.dates[c - days.first]
+        writeCell(ws, r, c, item && date ? dayMark(days, item.attendance?.[date]) : null)
+      }
+    }
   }
   return added
 }
@@ -170,9 +229,11 @@ export function fillGrid(ws, grid, values = {}) {
 export function fillSheet(ws, mapping, data) {
   fillCells(ws, mapping.cells, data.cells)
   fillGrid(ws, mapping.grid, data.grid)
+  const days = dayColumns(mapping.days, data.days)
+  if (days) fillDayHeader(ws, days)
   let added = 0
   const lists = [...(mapping.lists || [])].sort((a, b) => b.startRow - a.startRow)
-  for (const list of lists) added += fillList(ws, list, data.lists?.[list.key] || [])
+  for (const list of lists) added += fillList(ws, list, data.lists?.[list.key] || [], days)
   return added
 }
 
@@ -316,6 +377,12 @@ export function mappingProblems(mapping, fields) {
     if (!l.startRow || !l.endRow) out.push(`${labelOf(l.key)}: set the first and last row.`)
     else if (l.endRow < l.startRow) out.push(`${labelOf(l.key)}: the last row is above the first row.`)
     if (!l.columns || !Object.values(l.columns).some(Boolean)) out.push(`${labelOf(l.key)}: place at least one column.`)
+  }
+  const days = mapping?.days
+  if (days) {
+    if (!days.dateRow) out.push('Daily columns: set the row for the dates.')
+    if (!days.firstCol || !days.lastCol) out.push('Daily columns: set the first and last day column.')
+    else if (colToNumber(days.lastCol) < colToNumber(days.firstCol)) out.push('Daily columns: the last day column is before the first.')
   }
   for (let i = 0; i < lists.length; i++) for (let j = i + 1; j < lists.length; j++) {
     const a = lists[i], b = lists[j]

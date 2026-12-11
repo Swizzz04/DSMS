@@ -6,7 +6,7 @@
 import { GRADING_PERIODS } from '../engines/gradingEngine'
 import { readCampusSchoolYears, getCurrentSchoolYear, CAMPUSES } from '../config/appConfig'
 import { DEFAULT_SF_MAPPINGS, SF_TEMPLATE_FILLABLE } from '../config/sfTemplateMappings'
-import { fillTemplateWorkbook, downloadWorkbook } from './sfTemplateFill'
+import { fillTemplateWorkbook, downloadWorkbook, daysLeftOut } from './sfTemplateFill'
 import { getSectionRoster, studentRecordFor, IN_CLASS_STATUSES } from './rosterBridge'
 import { customFormsForCampus, mappingMatchesForm, normaliseCustomForm } from '../config/customForms'
 
@@ -213,6 +213,27 @@ export function monthOfSchoolYear(schoolYear, monthName) {
   return `${year}-${String(month).padStart(2, '0')}`
 }
 
+/**
+ * The school days of a month for the SF2 daily columns, as 'YYYY-MM-DD' in order: every Monday to
+ * Friday, plus a Saturday only when attendance was taken that day (make-up classes after a calamity
+ * or suspension). Sundays are never school days. `recordedDates` = the dates attendance was taken.
+ * Pure (exported for tests).
+ */
+export function schoolDaysOfMonth(schoolYear, monthName, recordedDates = []) {
+  const ym = monthOfSchoolYear(schoolYear, monthName)
+  if (!ym) return []
+  const [y, m] = ym.split('-').map(Number)
+  const taken = new Set(recordedDates)
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  const out = []
+  for (let d = 1; d <= last; d++) {
+    const date = `${ym}-${String(d).padStart(2, '0')}`
+    const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+    if ((dow >= 1 && dow <= 5) || (dow === 6 && taken.has(date))) out.push(date)
+  }
+  return out
+}
+
 /** A campus's name and key together, so a value saved under either one matches. */
 function campusRefs(campusRef) {
   const refs = new Set([campusRef].filter(Boolean))
@@ -277,16 +298,24 @@ export function getGradesForSection(campusKey, gradeLevel, section, schoolYear) 
   )
 }
 
+/**
+ * The subjects of a section's grade, in the order Subject Load lists them (Basic Ed subjects are per
+ * grade, shared by its sections, so `section` does not narrow them). Subject Load stores
+ * { [campusKey]: { [schoolYear]: { basicEdSubjects: { [grade]: string[] }, basicEdLoads: [...] } } };
+ * a subject that has a load but is missing from the grade's list is added at the end.
+ */
 export function getSubjectsForSection(campusKey, gradeLevel, section, schoolYear) {
-  const loads = load(LOADS_KEY) || []
-  const items = Array.isArray(loads) ? loads : []
-  const sectionLoads = items.filter(l =>
-    (!campusKey  || l.campusKey === campusKey) &&
-    (!gradeLevel || l.gradeLevel === gradeLevel) &&
-    (!section    || l.section === section) &&
-    (!schoolYear || l.schoolYear === schoolYear)
-  )
-  return Array.from(new Set(sectionLoads.map(l => l.subject))).sort()
+  const all = load(LOADS_KEY)
+  if (!all || typeof all !== 'object' || Array.isArray(all) || !gradeLevel) return []
+  const out = []
+  const add = (s) => { if (s && !out.includes(s)) out.push(s) }
+  for (const ref of campusRefs(campusKey)) {
+    const data = all[ref]?.[schoolYear]
+    if (!data) continue
+    ;(data.basicEdSubjects?.[gradeLevel] || []).forEach(add)
+    ;(data.basicEdLoads || []).filter(l => l.gradeLevel === gradeLevel).forEach(l => add(l.subject))
+  }
+  return out
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -629,9 +658,14 @@ export function buildFormContext(campusKey, gradeLevel, section, schoolYear, { m
   const grades     = getGradesForSection(campusKey, gradeLevel, section, schoolYear)
   const lastPeriod = getPeriodIdsForSchoolYear(schoolYear, campusKey).slice(-1)[0] || 'Q4'
   const today      = new Date()
+  // The dates attendance was taken for the section, and the school days the daily columns show
+  const taken = [...new Set(Object.values(attendance).flatMap(byDate => Object.keys(byDate)))].sort()
+  const days  = month ? schoolDaysOfMonth(schoolYear, month, taken) : []
   const learners = students.map(s => {
     const atRec = attendance[s.id] || attendance[s.studentId] || {}
     return {
+      attendance: atRec,
+      totalPresent: Object.values(atRec).filter(v => v === 'present' || v === 'late').length,
       lrn: s.lrn || '', studentId: s.studentId || '', name: s.name, nameUpper: String(s.name || '').toUpperCase(),
       lastName: s.lastName || '', firstName: s.firstName || '', middleName: s.middleName || '',
       sex: s.sex || '', birthdate: formatFormDate(s.birthdate), age: ageOnFirstFridayOfJune(s.birthdate, schoolYear),
@@ -650,8 +684,11 @@ export function buildFormContext(campusKey, gradeLevel, section, schoolYear, { m
       district: info.district, campusName: campusName || campusKey || '', schoolYear, gradeLevel, section, month,
       learnerCount: learners.length, maleCount: male, femaleCount: female,
       dateToday: formatFormDate(today.toISOString().slice(0, 10)),
+      // days of classes: the Monday–Saturday dates attendance was actually taken
+      schoolDays: month ? taken.filter(d => days.includes(d)).length : '',
     },
     learners,
+    days,
   }
 }
 
@@ -676,13 +713,15 @@ export function formLists(learners) {
 async function exportFromTemplate(formId, tmpl, context, fileName) {
   const mapping = tmpl.mapping || DEFAULT_SF_MAPPINGS[formId]
   const { lists, unplaced } = formLists(context.learners)
-  const { workbook } = await fillTemplateWorkbook(tmpl.fileData, mapping, { cells: context.cells, lists })
+  const { workbook } = await fillTemplateWorkbook(tmpl.fileData, mapping, { cells: context.cells, lists, days: context.days })
   await downloadWorkbook(workbook, fileName)
+  const notes = []
   // learners with no sex recorded are only missing when the form splits boys and girls
   const splits = (mapping.lists || []).some(l => l.key === 'male' || l.key === 'female')
-  return splits && unplaced
-    ? `${unplaced} learner${unplaced === 1 ? ' has' : 's have'} no sex recorded, so ${unplaced === 1 ? 'is' : 'are'} not on the form.`
-    : ''
+  if (splits && unplaced) notes.push(`${unplaced} learner${unplaced === 1 ? ' has' : 's have'} no sex recorded, so ${unplaced === 1 ? 'is' : 'are'} not on the form.`)
+  const cut = daysLeftOut(mapping.days, context.days)
+  if (cut) notes.push(`${cut} school day${cut === 1 ? '' : 's'} did not fit the form's day columns, so ${cut === 1 ? 'it is' : 'they are'} not on the form.`)
+  return notes.join(' ')
 }
 
 // ─────────────────────────────────────────────────────────────────

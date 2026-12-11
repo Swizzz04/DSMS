@@ -28,6 +28,7 @@ export const FORM_FIELD_LIBRARY = [
   { scope: 'header',  group: 'Class',      key: 'maleCount',    label: 'Number of boys',         sample: '5' },
   { scope: 'header',  group: 'Class',      key: 'femaleCount',  label: 'Number of girls',        sample: '5' },
   { scope: 'header',  group: 'Class',      key: 'dateToday',    label: 'Date exported',          sample: '06/15/2026' },
+  { scope: 'header',  group: 'Attendance', key: 'schoolDays',   label: 'Days of classes (month: days attendance was taken)', sample: '21' },
   // Learner
   { scope: 'learner', group: 'Learner',    key: 'rowNo',        label: 'No. (1, 2, 3 … in the list)', sample: '1' },
   { scope: 'learner', group: 'Learner',    key: 'lrn',          label: 'LRN',                    sample: '100000000001' },
@@ -46,6 +47,7 @@ export const FORM_FIELD_LIBRARY = [
   { scope: 'learner', group: 'Learner',    key: 'fatherName',   label: "Father's name",          sample: 'Pedro Dela Cruz' },
   { scope: 'learner', group: 'Learner',    key: 'motherName',   label: "Mother's name",          sample: 'Maria Dela Cruz' },
   // Attendance (the month chosen on Teacher Forms)
+  { scope: 'learner', group: 'Attendance', key: 'totalPresent', label: 'Days present (month, late counts as present)', sample: '20' },
   { scope: 'learner', group: 'Attendance', key: 'totalAbsent',  label: 'Days absent (month)',    sample: '1' },
   { scope: 'learner', group: 'Attendance', key: 'totalTardy',   label: 'Days tardy (month)',     sample: '0' },
   // Grades (posted grades, last grading period of the school year)

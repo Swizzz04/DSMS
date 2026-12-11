@@ -187,3 +187,82 @@ describe('getAttendanceForMonth reads what Attendance saves', () => {
     expect(data.students[0]).toMatchObject({ totalAbsent: 1, totalTardy: 1 })
   })
 })
+
+// ── SF2 school days and subjects (2c-3b) ──
+import { schoolDaysOfMonth, getSubjectsForSection, buildFormContext } from '../utils/teacherFormsBridge'
+
+describe('schoolDaysOfMonth', () => {
+  it('June 2026: every Monday–Friday, no Saturdays or Sundays when none were held', () => {
+    const days = schoolDaysOfMonth('2026-2027', 'June')
+    expect(days.length).toBe(22)
+    expect(days[0]).toBe('2026-06-01')
+    expect(days).not.toContain('2026-06-06')                 // Saturday
+    expect(days).not.toContain('2026-06-07')                 // Sunday
+    expect(days.at(-1)).toBe('2026-06-30')
+  })
+  it('a Saturday make-up class is included, in date order; a Sunday never is', () => {
+    const days = schoolDaysOfMonth('2026-2027', 'June', ['2026-06-13', '2026-06-14'])
+    expect(days.length).toBe(23)
+    expect(days.indexOf('2026-06-13')).toBe(days.indexOf('2026-06-12') + 1)
+    expect(days).not.toContain('2026-06-14')
+  })
+  it('January belongs to the second year; an unknown month gives nothing', () => {
+    expect(schoolDaysOfMonth('2026-2027', 'January')[0]).toBe('2027-01-01')
+    expect(schoolDaysOfMonth('2026-2027', 'Nope')).toEqual([])
+  })
+})
+
+describe('buildFormContext: daily attendance', () => {
+  const SY = '2026-2027'
+  beforeEach(() => {
+    localStorage.setItem('almirene_subject_loads', JSON.stringify({
+      Carcar: { [SY]: { basicEdSections: { 'Grade 7': [{ id: 'sec-7a', defaultName: 'Grade 7-A', displayName: 'Tanzanite' }] } } },
+    }))
+    localStorage.setItem('almirene_submissions', JSON.stringify([
+      { id: 's1', status: 'approved', student: { firstName: 'Ana', lastName: 'Reyes', gender: 'Female' },
+        enrollment: { campus: 'Carcar City Campus', gradeLevel: 'Grade 7', section: 'Tanzanite', schoolYear: SY } },
+    ]))
+    const rec = (date, status) => ({ studentId: 's1', date, status, campusKey: 'Carcar', schoolYear: SY, sectionId: 'sec-7a' })
+    localStorage.setItem('almirene_attendance', JSON.stringify([
+      rec('2026-06-01', 'present'), rec('2026-06-02', 'absent'), rec('2026-06-03', 'late'), rec('2026-06-13', 'present'),
+    ]))
+  })
+
+  it('gives the school days, the days of classes and each learner\'s days', () => {
+    const ctx = buildFormContext('Carcar City Campus', 'Grade 7', 'Tanzanite', SY, { month: 'June' })
+    expect(ctx.days.length).toBe(23)                         // 22 weekdays + the Saturday class
+    expect(ctx.cells.schoolDays).toBe(4)                     // days attendance was taken
+    expect(ctx.learners[0]).toMatchObject({ totalPresent: 3, totalAbsent: 1, totalTardy: 1 })
+    expect(ctx.learners[0].attendance['2026-06-02']).toBe('absent')
+  })
+
+  it('with no month there are no daily columns', () => {
+    const ctx = buildFormContext('Carcar City Campus', 'Grade 7', 'Tanzanite', SY)
+    expect(ctx.days).toEqual([])
+    expect(ctx.cells.schoolDays).toBe('')
+  })
+})
+
+describe('getSubjectsForSection reads Subject Load as it is stored', () => {
+  const SY = '2026-2027'
+  beforeEach(() => {
+    localStorage.setItem('almirene_subject_loads', JSON.stringify({
+      Carcar: { [SY]: {
+        basicEdSubjects: { 'Grade 7': ['Filipino', 'English', 'Mathematics'], 'Grade 1': ['Language'] },
+        basicEdLoads: [{ gradeLevel: 'Grade 7', subject: 'Mathematics' }, { gradeLevel: 'Grade 7', subject: 'Science' }],
+      } },
+    }))
+  })
+  it('lists the grade\'s subjects in Subject Load order, given the campus name or key', () => {
+    const expected = ['Filipino', 'English', 'Mathematics', 'Science']
+    expect(getSubjectsForSection('Carcar City Campus', 'Grade 7', 'Tanzanite', SY)).toEqual(expected)
+    expect(getSubjectsForSection('Carcar', 'Grade 7', 'Tanzanite', SY)).toEqual(expected)
+  })
+  it('exact grade match: Grade 1 is not Grade 10', () => {
+    expect(getSubjectsForSection('Carcar', 'Grade 1', 'A', SY)).toEqual(['Language'])
+    expect(getSubjectsForSection('Carcar', 'Grade 10', 'A', SY)).toEqual([])
+  })
+  it('another school year gives nothing', () => {
+    expect(getSubjectsForSection('Carcar', 'Grade 7', 'A', '2025-2026')).toEqual([])
+  })
+})

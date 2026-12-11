@@ -9,6 +9,10 @@
  * Saved as `mapping` on the template (see src/utils/sfTemplateFill.js for its shape); a new upload
  * starts again from the ready-made mapping for the DepEd layout.
  *
+ * Forms with daily attendance columns (SF2: `days` in SF_MAPPING_FIELDS) also get "Daily columns":
+ * the row for the dates, the row for the weekday letters, the first and last day column, and the
+ * marks for absent, late and excused.
+ *
  * Custom forms (config/customForms.js) pass `fields` themselves and have no ready-made mapping:
  *   - a class list form has one list (Learners) or two (Boys, Girls);
  *   - a "one per learner" form has no list: class and learner values go in cells on the one sheet,
@@ -18,7 +22,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { X, MousePointerClick, Eye, Grid3x3, RotateCcw, Save, AlertTriangle, Loader2, Trash2 } from 'lucide-react'
 import { ModalPortal, ConfirmDialog } from '../UIComponents'
 import GroupedSelect from '../GroupedSelect'
-import { DEFAULT_SF_MAPPINGS, SF_MAPPING_FIELDS, sampleDataFor } from '../../config/sfTemplateMappings'
+import { DEFAULT_SF_MAPPINGS, SF_MAPPING_FIELDS, DEFAULT_DAY_MARKS, sampleDataFor } from '../../config/sfTemplateMappings'
 import { FORM_FIELD_LIBRARY, formFieldLabel, formFieldGroups } from '../../config/formFieldLibrary'
 import {
   loadExcelJS, base64ToBytes, pickSheet, sheetPreview, fillTemplateWorkbook,
@@ -31,6 +35,7 @@ const clone = (x) => JSON.parse(JSON.stringify(x || {}))
 function startMapping(formId, saved, fields) {
   const base = clone(saved || DEFAULT_SF_MAPPINGS[formId] || {})
   base.cells = base.cells || {}
+  if (!fields.days) delete base.days
   if (fields.perLearner) { base.perLearner = true; base.lists = []; return base }
   delete base.perLearner
   const columns = base.lists?.[0]?.columns || {}
@@ -147,6 +152,25 @@ function AddField({ scope, placed, onAdd, label }) {
   )
 }
 
+// A short mark typed for one status in the daily columns ('' = no mark)
+function MarkInput({ label, value, onChange }) {
+  return (
+    <label className="flex items-center gap-2 px-2 py-1">
+      <span className="flex-1 min-w-0 text-xs text-[var(--color-text-secondary)] truncate">{label}</span>
+      <input value={value ?? ''} maxLength={3} onChange={e => onChange(e.target.value.trim())}
+        aria-label={`Mark for ${label.toLowerCase()}`} placeholder="none"
+        className="w-14 px-1.5 py-1 text-xs text-center font-mono rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] text-[var(--color-text-primary)] outline-none focus:ring-2 focus:ring-primary" />
+    </label>
+  )
+}
+
+const DAY_TARGETS = {
+  dateRow:    { kind: 'row', label: 'Row for the dates' },
+  weekdayRow: { kind: 'row', label: 'Row for the weekday letters' },
+  firstCol:   { kind: 'col', label: 'First day column' },
+  lastCol:    { kind: 'col', label: 'Last day column' },
+}
+
 const LIST_STYLE = [
   { headClass: 'bg-[var(--color-info-light)] text-[var(--color-info-text)]', cellClass: 'bg-[var(--color-info-light)] text-[var(--color-text-primary)]' },
   { headClass: 'bg-[var(--color-success-light)] text-[var(--color-success-text)]', cellClass: 'bg-[var(--color-success-light)] text-[var(--color-text-primary)]' },
@@ -227,6 +251,16 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
       const c = letter ? colToNumber(letter) : 0
       if (c) cols.set(c, [...(cols.get(c) || []), formFieldLabel(key)])
     }
+    // Daily columns: every day column is marked, and the date and weekday cells above them
+    const d = mapping.days
+    const dFirst = d?.firstCol ? colToNumber(d.firstCol) : 0, dLast = d?.lastCol ? colToNumber(d.lastCol) : 0
+    if (dFirst && dLast && dLast >= dFirst) {
+      for (let c = dFirst; c <= dLast; c++) {
+        cols.set(c, [...(cols.get(c) || []), 'Day'])
+        if (d.dateRow)    cells.set(`${d.dateRow}:${c}`, ['Date'])
+        if (d.weekdayRow) cells.set(`${d.weekdayRow}:${c}`, ['Day'])
+      }
+    }
     const ranges = mapping.lists.map((l, i) => ({ ...l, ...LIST_STYLE[i % LIST_STYLE.length] }))
     const rowList = (r) => ranges.find(l => l.startRow && l.endRow && r >= l.startRow && r <= l.endRow) || null
     return { cells, cols, rowList }
@@ -239,6 +273,9 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
   const setRow    = (listKey, which, v) => set(m => { const l = m.lists.find(x => x.key === listKey); l[which] = v || null })
   const setColumn = (key, v) => set(m => { for (const l of m.lists) l.columns[key] = v || '' })
   const removeColumn = (key) => set(m => { for (const l of m.lists) delete l.columns[key] })
+  const setDay    = (key, v) => set(m => { m.days = { ...(m.days || {}), [key]: v || (key.endsWith('Row') ? null : '') } })
+  const addDays   = () => set(m => { m.days = { dateRow: null, weekdayRow: null, firstCol: '', lastCol: '', ...DEFAULT_DAY_MARKS } })
+  const removeDays = () => set(m => { delete m.days })
 
   const pick = (r, c) => {
     if (!target) return
@@ -246,6 +283,7 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
     if (target.type === 'start') setRow(target.key, 'startRow', r)
     if (target.type === 'end')   setRow(target.key, 'endRow', r)
     if (target.type === 'col')   setColumn(target.key, numberToCol(c))
+    if (target.type === 'day')   setDay(target.key, DAY_TARGETS[target.key].kind === 'row' ? r : numberToCol(c))
     setTarget(null)
   }
   const isActive = (type, key) => target?.type === type && target?.key === key
@@ -255,6 +293,7 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
     if (!target) return ''
     if (target.type === 'cell') return `the cell for ${formFieldLabel(target.key)}`
     if (target.type === 'col')  return `any cell in the ${formFieldLabel(target.key)} column`
+    if (target.type === 'day')  return `any cell in the ${DAY_TARGETS[target.key].label.toLowerCase()}`
     const list = fields.lists.find(l => l.key === target.key)?.label
     return `the ${target.type === 'start' ? 'first' : 'last'} ${list} row`
   })()
@@ -322,6 +361,30 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
                 ))}
                 <AddField scope="learner" placed={Object.keys(columns)} label="Add a column…"
                   onAdd={key => { setColumn(key, ''); setView('map'); setTarget({ type: 'col', key }) }} />
+              </section>}
+              {fields.days && !perLearner && <section>
+                <p className="form-label mb-1">Daily columns</p>
+                {mapping.days ? (<>
+                  {Object.entries(DAY_TARGETS).map(([key, t]) => (
+                    <PlaceRow key={key} kind={t.kind} label={t.label} value={mapping.days[key]} active={isActive('day', key)}
+                      onPick={() => toggle('day', key)} onType={v => setDay(key, v)} onClear={() => setDay(key, '')} />
+                  ))}
+                  <MarkInput label="Absent" value={mapping.days.absentMark} onChange={v => setDay('absentMark', v)} />
+                  <MarkInput label="Late" value={mapping.days.lateMark} onChange={v => setDay('lateMark', v)} />
+                  <MarkInput label="Excused" value={mapping.days.excusedMark} onChange={v => setDay('excusedMark', v)} />
+                  <p className="px-2 text-[10px] text-[var(--color-text-muted)] leading-snug">
+                    Monday to Friday of the month, plus any Saturday attendance was taken. Present is left blank.
+                  </p>
+                  <button type="button" onClick={removeDays}
+                    className="mt-1 px-2 py-1 text-xs rounded-md text-[var(--color-text-muted)] hover:text-[var(--color-error-text)] hover:bg-[var(--color-error-light)] transition flex items-center gap-1.5">
+                    <Trash2 className="w-3.5 h-3.5" /> Don't fill daily columns
+                  </button>
+                </>) : (
+                  <button type="button" onClick={() => { addDays(); setView('map'); setTarget({ type: 'day', key: 'dateRow' }) }}
+                    className="px-2 py-1.5 text-xs font-medium rounded-md text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] transition">
+                    + Fill daily columns
+                  </button>
+                )}
               </section>}
               <p className="text-[10px] text-[var(--color-text-muted)] leading-snug">
                 {perLearner

@@ -201,3 +201,105 @@ describe('Map fields editor helpers', () => {
     }
   })
 })
+
+// ── SF2 daily columns (2c-3b) ────────────────────────────────────────────────
+import { weekdayLetter, dayColumns, daysLeftOut, dayMark } from '../utils/sfTemplateFill'
+
+describe('daily columns helpers', () => {
+  it('weekday letters follow the DepEd SF2 (M T W TH F S)', () => {
+    // June 2026: the 1st is a Monday
+    expect(['2026-06-01', '2026-06-02', '2026-06-03', '2026-06-04', '2026-06-05', '2026-06-06'].map(weekdayLetter))
+      .toEqual(['M', 'T', 'W', 'TH', 'F', 'S'])
+    expect(weekdayLetter('nope')).toBe('')
+  })
+  it('marks: x for absent, L for late, nothing for present; the school can change them', () => {
+    const d = { absentMark: 'x', lateMark: 'L', excusedMark: '' }
+    expect(['absent', 'late', 'excused', 'present', undefined].map(s => dayMark(d, s))).toEqual(['x', 'L', null, null, null])
+    expect(dayMark({ absentMark: 'A', lateMark: 'T', excusedMark: 'E' }, 'excused')).toBe('E')
+    expect(dayMark({}, 'absent')).toBe('x')                 // a mapping saved without marks
+  })
+  it('dates that do not fit the columns are counted, never squeezed in', () => {
+    const map = { firstCol: 'D', lastCol: 'F', dateRow: 2 }
+    const dates = ['2026-06-01', '2026-06-02', '2026-06-03', '2026-06-04']
+    expect(dayColumns(map, dates).dates).toEqual(dates.slice(0, 3))
+    expect(daysLeftOut(map, dates)).toBe(1)
+    expect(daysLeftOut(map, dates.slice(0, 2))).toBe(0)
+    expect(dayColumns(undefined, dates)).toBeNull()
+    expect(dayColumns(map, undefined)).toBeNull()
+  })
+  it('a half-placed set of daily columns cannot be saved', () => {
+    expect(mappingProblems({ lists: [], days: { firstCol: 'D', lastCol: 'AB' } }).join(' ')).toMatch(/row for the dates/)
+    expect(mappingProblems({ lists: [], days: { dateRow: 11, firstCol: 'D' } }).join(' ')).toMatch(/first and last day column/)
+    expect(mappingProblems({ lists: [], days: { dateRow: 11, firstCol: 'F', lastCol: 'D' } }).join(' ')).toMatch(/before the first/)
+    expect(mappingProblems({ lists: [], days: { dateRow: 11, firstCol: 'D', lastCol: 'AB' } })).toEqual([])
+  })
+})
+
+describe('filling the daily columns', () => {
+  // Header rows 2 (dates) and 3 (weekdays) over columns C–G; boys rows 5–6, girls rows 8–9.
+  // The template carries old marks and Mon–Fri letters that must be replaced.
+  async function makeSf2() {
+    const wb = new ExcelJS.Workbook()
+    const ws = wb.addWorksheet('SF2')
+    ;['M', 'T', 'W', 'TH', 'F'].forEach((l, i) => { ws.getCell(3, 3 + i).value = l })
+    ws.getCell('G5').value = 'x'
+    ws.getCell('A7').value = 'MALE TOTAL'
+    const buffer = await wb.xlsx.writeBuffer()
+    return 'data:x;base64,' + Buffer.from(buffer).toString('base64')
+  }
+  const mapping = {
+    cells: { schoolDays: 'B11' },
+    days: { dateRow: 2, weekdayRow: 3, firstCol: 'C', lastCol: 'G', absentMark: 'x', lateMark: 'L', excusedMark: '' },
+    lists: [
+      { key: 'male', startRow: 5, endRow: 6, columns: { name: 'B' } },
+      { key: 'female', startRow: 8, endRow: 9, columns: { name: 'B' } },
+    ],
+  }
+  // Wed 3 June to Sat 6 June 2026 (a Saturday make-up class): 4 school days in 5 columns
+  const days = ['2026-06-03', '2026-06-04', '2026-06-05', '2026-06-06']
+  const data = {
+    cells: { schoolDays: 4 },
+    days,
+    lists: {
+      male: [
+        { name: 'Ben', attendance: { '2026-06-03': 'absent', '2026-06-04': 'present', '2026-06-06': 'late' } },
+        { name: 'Carl', attendance: {} },
+        { name: 'Dan', attendance: { '2026-06-05': 'absent' } },     // a 3rd boy: a row is added
+      ],
+      female: [{ name: 'Ana', attendance: { '2026-06-04': 'excused' } }],
+    },
+  }
+
+  it('writes day numbers and weekday letters, and empties the unused column', async () => {
+    const { workbook } = await fillTemplateWorkbook(await makeSf2(), mapping, data, ExcelJS)
+    const ws = workbook.getWorksheet('SF2')
+    expect(['C2', 'D2', 'E2', 'F2', 'G2'].map(a => ws.getCell(a).value)).toEqual([3, 4, 5, 6, null])
+    expect(['C3', 'D3', 'E3', 'F3', 'G3'].map(a => ws.getCell(a).value)).toEqual(['W', 'TH', 'F', 'S', null])
+  })
+
+  it('marks each learner under the right day, blanks the rest, and adds rows that keep the marks', async () => {
+    const { workbook } = await fillTemplateWorkbook(await makeSf2(), mapping, data, ExcelJS)
+    const ws = workbook.getWorksheet('SF2')
+    const row = (r) => ['B', 'C', 'D', 'E', 'F', 'G'].map(c => ws.getCell(`${c}${r}`).value)
+    expect(row(5)).toEqual(['Ben', 'x', null, null, 'L', null])       // the template's old 'x' in G5 is gone
+    expect(row(6)).toEqual(['Carl', null, null, null, null, null])
+    expect(row(7)).toEqual(['Dan', null, null, 'x', null, null])      // added row
+    expect(ws.getCell('A8').value).toBe('MALE TOTAL')                 // moved down one row
+    expect(row(9)).toEqual(['Ana', null, null, null, null, null])     // excused has no mark by default
+    expect(ws.getCell('B12').value).toBe(4)                           // days of classes moved with its row
+  })
+
+  it('a mapping without daily columns fills as before', async () => {
+    const { days: _drop, ...noDays } = mapping
+    const { workbook } = await fillTemplateWorkbook(await makeSf2(), noDays, data, ExcelJS)
+    const ws = workbook.getWorksheet('SF2')
+    expect(ws.getCell('C3').value).toBe('M')
+    expect(ws.getCell('C5').value).toBeNull()
+  })
+
+  it('the ready-made SF2 mapping has daily columns D–AB with dates on row 11', () => {
+    expect(DEFAULT_SF_MAPPINGS.sf2.days).toMatchObject({ dateRow: 11, weekdayRow: 12, firstCol: 'D', lastCol: 'AB', absentMark: 'x', lateMark: 'L' })
+    expect(SF_MAPPING_FIELDS.sf2.days).toBe(true)
+    expect(SF_MAPPING_FIELDS.sf5.days).toBeFalsy()
+  })
+})
