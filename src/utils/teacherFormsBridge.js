@@ -4,7 +4,7 @@
  */
 
 import { GRADING_PERIODS } from '../engines/gradingEngine'
-import { readCampusSchoolYears, getCurrentSchoolYear } from '../config/appConfig'
+import { readCampusSchoolYears, getCurrentSchoolYear, CAMPUSES } from '../config/appConfig'
 import { DEFAULT_SF_MAPPINGS, SF_TEMPLATE_FILLABLE } from '../config/sfTemplateMappings'
 import { fillTemplateWorkbook, downloadWorkbook } from './sfTemplateFill'
 import { getSectionRoster, studentRecordFor, IN_CLASS_STATUSES } from './rosterBridge'
@@ -199,21 +199,65 @@ export function getTeacherSections(campusKey, schoolYear, teacher) {
   } catch { return [] }
 }
 
+/**
+ * A school-year month as 'YYYY-MM': June–December are in the first year, January–May in the second.
+ * ('2026-2027', 'June') → '2026-06'; ('2026-2027', 'January') → '2027-01'. '' if either is unknown.
+ * Pure (exported for tests).
+ */
+export function monthOfSchoolYear(schoolYear, monthName) {
+  const idx = MONTHS.indexOf(monthName)
+  const start = parseInt(schoolYear, 10)
+  if (idx < 0 || !Number.isFinite(start)) return ''
+  const month = idx < 7 ? idx + 6 : idx - 6          // June (0) → 6 … December (6) → 12, January (7) → 1
+  const year  = idx < 7 ? start : start + 1
+  return `${year}-${String(month).padStart(2, '0')}`
+}
+
+/** A campus's name and key together, so a value saved under either one matches. */
+function campusRefs(campusRef) {
+  const refs = new Set([campusRef].filter(Boolean))
+  try {
+    const cfg = JSON.parse(localStorage.getItem('almirene_app_config') || '{}') || {}
+    const c = (cfg.campuses || CAMPUSES).find(x => x.key === campusRef || x.name === campusRef)
+    if (c) { refs.add(c.key); refs.add(c.name) }
+  } catch { /* the given value alone */ }
+  return refs
+}
+
+/**
+ * The ids of a Basic Ed section in Subject Load, matched on its current or default name.
+ * Attendance saves each record with the section's id (not its grade and name).
+ */
+export function getSectionIds(campusKey, gradeLevel, section, schoolYear) {
+  const all = load(LOADS_KEY)
+  if (!all || typeof all !== 'object' || Array.isArray(all) || !gradeLevel || !section) return []
+  const ids = new Set()
+  for (const ref of campusRefs(campusKey)) {
+    for (const sec of all[ref]?.[schoolYear]?.basicEdSections?.[gradeLevel] || []) {
+      if (sec?.id && (sec.displayName === section || sec.defaultName === section)) ids.add(sec.id)
+    }
+  }
+  return [...ids]
+}
+
+/**
+ * One section's attendance for one month: { [studentId]: { 'YYYY-MM-DD': status } }.
+ * Records are matched by the section's id (how Attendance saves them). Older records that carry
+ * the grade and section name instead still match. Dates are compared as text, so no time zone
+ * can move a day into the next month.
+ */
 export function getAttendanceForMonth(campusKey, gradeLevel, section, schoolYear, monthName) {
-  const records  = load(ATTEND_KEY) || []
-  const monthIdx = MONTHS.indexOf(monthName)
-  if (monthIdx < 0) return {}
-  const syStart  = parseInt(schoolYear)
-  const calMonth = monthIdx < 6 ? monthIdx + 6 : monthIdx - 6
-  const calYear  = monthIdx < 7 ? syStart : syStart + 1
-  const filtered = records.filter(r => {
-    if (!r.date) return false
-    const d = new Date(r.date)
-    return d.getMonth() === calMonth && d.getFullYear() === calYear &&
-      (!campusKey  || r.campusKey === campusKey) &&
-      (!gradeLevel || r.gradeLevel === gradeLevel) &&
-      (!section    || r.section === section)
-  })
+  const records = load(ATTEND_KEY) || []
+  const ym = monthOfSchoolYear(schoolYear, monthName)
+  if (!ym || !Array.isArray(records)) return {}
+  const campuses = campusRefs(campusKey)
+  const sectionIds = new Set(getSectionIds(campusKey, gradeLevel, section, schoolYear))
+  const filtered = records.filter(r =>
+    String(r.date || '').slice(0, 7) === ym &&
+    (!campusKey  || !r.campusKey  || campuses.has(r.campusKey)) &&
+    (!schoolYear || !r.schoolYear || r.schoolYear === schoolYear) &&
+    (sectionIds.has(r.sectionId) || (!!gradeLevel && r.gradeLevel === gradeLevel && r.section === section))
+  )
   const byStudent = {}
   filtered.forEach(r => {
     if (!byStudent[r.studentId]) byStudent[r.studentId] = {}
