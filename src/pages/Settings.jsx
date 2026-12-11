@@ -31,7 +31,7 @@ import { getFormTemplates, saveFormTemplates, getCustomFormTypes, saveCustomForm
 import { templateFileProblem, SF_TEMPLATE_EXTENSION } from '../utils/sfTemplateFill'
 import { SF_TEMPLATE_FILLABLE } from '../config/sfTemplateMappings'
 import SfTemplateMapper from '../components/settings/SfTemplateMapper'
-import { CUSTOM_FORM_KINDS, LIST_LAYOUTS, normaliseCustomForm, describeCustomForm, customMappingFields, mappingMatchesForm } from '../config/customForms'
+import { CUSTOM_FORM_KINDS, LIST_LAYOUTS, REPLACEABLE_FORMS, RESERVED_FORM_IDS, normaliseCustomForm, describeCustomForm, customMappingFields, mappingMatchesForm } from '../config/customForms'
 import { getWebsiteSubmissions } from '../utils/enrollmentBridge'
 import { resolveSettingsCampus, picksCampusInHeader, canEditFees, canResetFees } from '../utils/settingsCampus'
 import { frameworksInUse, changedLockedFrameworks } from '../utils/schoolYearLock'
@@ -1205,20 +1205,15 @@ export default function Settings() {
   })
 
   // Default form types + any custom ones the admin added
-  const DEFAULT_TEMPLATE_TYPES = [
-    { id: 'e-class-record', label: 'e-Class Record', description: 'Grade recording sheet per subject per quarter', isDefault: true },
-    { id: 'sf2', label: 'School Form 2 (SF2)', description: 'Daily attendance report per month', isDefault: true },
-    { id: 'sf5', label: 'School Form 5 (SF5)', description: 'Report on promotion and level of proficiency', isDefault: true },
-    { id: 'sf9', label: 'School Form 9 (SF9)', description: 'Learner progress report card', isDefault: true },
-    { id: 'sf10', label: 'School Form 10 (SF10)', description: 'Learner permanent academic record', isDefault: true },
-  ]
+  // Teacher Forms always has its built-in exports (SF1–SF10). This tab lists only the forms a school
+  // adds with its own file; one can replace a built-in export (Replaces built-in form).
 
   const [customFormTypes, setCustomFormTypes] = useState(() => {
     return getCustomFormTypes()
   })
   // Add / edit a custom form: null = closed; { id?, label, description, kind, listLayout, needsMonth }
   // (id is set when editing an existing form)
-  const BLANK_FORM = { label: '', description: '', kind: 'classList', listLayout: 'all', needsMonth: false }
+  const BLANK_FORM = { label: '', description: '', kind: 'classList', listLayout: 'all', needsMonth: false, replaces: '' }
   const [formDraft, setFormDraft] = useState(null)
   const [removingForm, setRemovingForm] = useState(null)   // custom form id waiting for "Remove?"
 
@@ -1228,7 +1223,9 @@ export default function Settings() {
   const ownsRow = (r) => (r.campusKey || '') === tplCampus
   const isSharedRow = (r) => !r.campusKey && !!tplCampus
   const visibleCustomTypes = customFormTypes.filter(t => !tplCampus || ownsRow(t) || isSharedRow(t))
-  const TEMPLATE_TYPES = [...DEFAULT_TEMPLATE_TYPES, ...visibleCustomTypes]
+  const TEMPLATE_TYPES = visibleCustomTypes
+  // Built-in exports already taken over by another of this campus's forms (one replacement each)
+  const replacedBy = (builtIn, exceptId) => visibleCustomTypes.find(t => t.id !== exceptId && normaliseCustomForm(t).replaces === builtIn)
   // The files a campus sees for a form: its own; with none of its own, the shared ones (read-only).
   // A form can have several files, each for some grade levels (SF9 has a version per grade group).
   const templatesOf = (type) => {
@@ -1258,14 +1255,18 @@ export default function Settings() {
     const settings = {
       label: name, description: formDraft.description.trim() || 'Custom form template',
       kind: formDraft.kind, listLayout: formDraft.kind === 'classList' ? formDraft.listLayout : 'all',
-      needsMonth: !!formDraft.needsMonth, department: 'basicEd',
+      needsMonth: !!formDraft.needsMonth, replaces: formDraft.replaces || '', department: 'basicEd',
     }
+    const taken = settings.replaces && replacedBy(settings.replaces, formDraft.id)
+    if (taken) { addToast(`"${taken.label}" already replaces ${settings.replaces.toUpperCase()}. Change that form first.`, 'error'); return }
     let updated
     if (formDraft.id) {
       updated = customFormTypes.map(t => (t.id === formDraft.id && ownsRow(t)) ? { ...t, ...settings } : t)
     } else {
-      const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '')
-      if (!id) { addToast('Use at least one letter or number in the name', 'error'); return }
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '')
+      if (!slug) { addToast('Use at least one letter or number in the name', 'error'); return }
+      // 'sf2', 'e-class-record' … name the built-in forms: a school's form gets its own id
+      const id = RESERVED_FORM_IDS.has(slug) ? `school-${slug}` : slug
       if (TEMPLATE_TYPES.find(t => t.id === id)) { addToast('A form with this name already exists', 'error'); return }
       updated = [...customFormTypes, { id, isDefault: false, ...settings, ...(tplCampus ? { campusKey: tplCampus, campus: settingsCampusName } : {}) }]
     }
@@ -3390,15 +3391,24 @@ export default function Settings() {
 
             <div className="flex items-center gap-2 p-3 bg-[var(--color-info-light)] border border-[var(--color-info-border)] rounded-xl text-xs text-[var(--color-info-text)]">
               <Info className="w-4 h-4 flex-shrink-0" />
-              Templates are stored locally for now. When the backend is connected, they will be stored on the server and used automatically for all exports. Right now an uploaded template is filled in for SF2, SF5 and your custom forms (click Map fields to place each value); the other School Forms still export in the automatic format. A custom form appears in Teacher Forms once its file is uploaded and its fields are mapped. A form can have several files, for example one SF9 per group of grade levels: set each file's Grade levels and Teacher Forms picks the right one for the section.
+              Teacher Forms already exports SF1, SF2, SF5, SF8, SF9 and SF10 in ALMIRENE's own format, with nothing to upload. To use your school's own Excel file instead, click Add Form, upload the file and click Map fields to place each value. A form can replace a built-in one (its card then exports your file) or be a separate form of its own, and it can have several files, one per group of grade levels. Files are stored in this browser for now; they move to the server when the backend is connected.
             </div>
+
+            {TEMPLATE_TYPES.length === 0 && (
+              <div className="card p-8 text-center">
+                <FileText className="w-8 h-8 mx-auto text-[var(--color-text-muted)]" />
+                <p className="mt-2 text-sm font-semibold text-[var(--color-text-primary)]">No forms of your own yet</p>
+                <p className="mt-1 text-xs text-[var(--color-text-muted)] max-w-md mx-auto">Teachers can already export every School Form in ALMIRENE's format. Add a form here only when your school wants its own Excel layout.</p>
+                <button onClick={() => setFormDraft({ ...BLANK_FORM })} className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold bg-[var(--color-action)] text-[var(--color-action-contrast)] rounded-lg hover:bg-[var(--color-action-hover)] transition">
+                  <Plus className="w-4 h-4" /> Add Form
+                </button>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 gap-4">
               {TEMPLATE_TYPES.map(tmpl => {
                 const rows = templatesOf(tmpl.id)
                 const sharedOnly = rows.length > 0 && rows.every(isSharedRow)
-                const isCustom = !tmpl.isDefault
-                const canMap = SF_TEMPLATE_FILLABLE.includes(tmpl.id) || isCustom
                 const overlap = templateGradeOverlaps(rows.filter(r => !isSharedRow(r)))
                 return (
                   <div key={tmpl.id} className="card p-5">
@@ -3409,16 +3419,15 @@ export default function Settings() {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
                           <h3 className="text-sm font-bold text-[var(--color-text-primary)]">{tmpl.label}</h3>
-                          {tmpl.isDefault && <span className="px-1.5 py-0.5 text-[8px] font-semibold rounded-full bg-[var(--color-bg-subtle)] text-[var(--color-text-muted)] uppercase tracking-wider">Default</span>}
                           {sharedOnly && <span className="px-1.5 py-0.5 text-[8px] font-semibold rounded-full bg-[var(--color-bg-subtle)] text-[var(--color-text-muted)] uppercase tracking-wider">Shared template</span>}
-                          {!tmpl.isDefault && <span className="px-1.5 py-0.5 text-[8px] font-semibold rounded-full bg-[var(--color-info-light)] text-[var(--color-info-text)] uppercase tracking-wider">Custom</span>}
+                          {normaliseCustomForm(tmpl).replaces && <span className="px-1.5 py-0.5 text-[8px] font-semibold rounded-full bg-[var(--color-info-light)] text-[var(--color-info-text)] uppercase tracking-wider">Replaces {normaliseCustomForm(tmpl).replaces.toUpperCase()}</span>}
                         </div>
                         <p className="text-xs text-[var(--color-text-muted)] mt-0.5">{tmpl.description}</p>
-                        {isCustom && <p className="text-[10px] text-[var(--color-text-muted)] mt-0.5">{describeCustomForm(tmpl)}</p>}
+                        <p className="text-[10px] text-[var(--color-text-muted)] mt-0.5">{describeCustomForm(tmpl)}</p>
 
                         {rows.map(existing => {
                           const existingShared = isSharedRow(existing)
-                          const customMapped = isCustom && mappingMatchesForm(existing.mapping, tmpl)
+                          const customMapped = mappingMatchesForm(existing.mapping, tmpl)
                           const grades = templateGrades(existing)
                           return (
                             <div key={existing.id} className="mt-3 flex flex-col sm:flex-row sm:items-center gap-3 p-3 bg-[var(--color-success-light)] border border-[var(--color-success-border)] rounded-lg">
@@ -3429,8 +3438,7 @@ export default function Settings() {
                                   <p className="text-[10px] font-semibold text-[var(--color-success-text)]">For: {gradeSummary(grades)}</p>
                                   <p className="text-[10px] text-[var(--color-success-text)] opacity-70">
                                     {(existing.fileSize / 1024).toFixed(1)} KB · Uploaded {new Date(existing.uploadedAt).toLocaleDateString()} by {existing.uploadedBy}
-                                    {SF_TEMPLATE_FILLABLE.includes(tmpl.id) && <> · {existing.mapping ? 'Custom mapping' : 'Ready-made DepEd mapping'}</>}
-                                    {isCustom && <> · {customMapped ? 'Mapped, ready in Teacher Forms' : 'Not mapped yet: teachers cannot export it until you map its fields'}</>}
+                                    {' · '}{customMapped ? 'Mapped, ready in Teacher Forms' : 'Not mapped yet: teachers cannot export it until you map its fields'}
                                   </p>
                                 </div>
                               </div>
@@ -3441,7 +3449,7 @@ export default function Settings() {
                                     Grade levels
                                   </button>
                                 )}
-                                {canMap && !existingShared && (
+                                {!existingShared && (
                                   <button type="button" onClick={() => setMapperFor(existing.id)} className="px-2.5 py-1 text-[10px] font-semibold rounded-lg bg-[var(--color-action)] text-[var(--color-action-contrast)] hover:bg-[var(--color-action-hover)] transition">
                                     Map fields
                                   </button>
@@ -3482,9 +3490,9 @@ export default function Settings() {
                         )}
                       </div>
                       {/* Delete button for custom forms only */}
-                      {isCustom && !isSharedRow(tmpl) && (
+                      {!isSharedRow(tmpl) && (
                         <div className="flex flex-col sm:flex-row gap-1">
-                          <button onClick={() => { const f = normaliseCustomForm(tmpl); setFormDraft({ id: f.id, label: f.label, description: f.description || '', kind: f.kind, listLayout: f.listLayout, needsMonth: f.needsMonth }) }}
+                          <button onClick={() => { const f = normaliseCustomForm(tmpl); setFormDraft({ id: f.id, label: f.label, description: f.description || '', kind: f.kind, listLayout: f.listLayout, needsMonth: f.needsMonth, replaces: f.replaces }) }}
                             className="px-2 py-1.5 rounded-lg text-xs font-medium text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] transition" title="Change this form's settings">
                             Edit
                           </button>
@@ -3502,10 +3510,10 @@ export default function Settings() {
             <div className="card p-5">
               <h3 className="text-sm font-bold text-[var(--color-text-primary)] mb-2">How Templates Work</h3>
               <div className="space-y-2 text-xs text-[var(--color-text-secondary)]">
-                <p>1. Upload your school's existing Excel file as a template (e.g. your e-Class Record format)</p>
-                <p>2. When the backend is connected, the system will read your template's layout, colors, and formatting</p>
-                <p>3. When a teacher exports, the system fills your template with student data — preserving your exact design</p>
-                <p>4. Click <strong>"Add Form"</strong> to create custom form types specific to your school, upload its Excel file, then click <strong>Map fields</strong> to place each value. Teachers can then export it from Teacher Forms.</p>
+                <p>1. Click <strong>Add Form</strong>, name it, and choose whether it <strong>replaces a built-in form</strong> (SF2, SF9 …) or is a separate form.</p>
+                <p>2. Upload your school's Excel file. If the form looks different for some grades (like SF9), add one file per group and set each file's <strong>Grade levels</strong>.</p>
+                <p>3. Click <strong>Map fields</strong> and place each value on the sheet. A form that replaces SF2 or SF5 can start from the ready-made DepEd mapping.</p>
+                <p>4. Teachers export from Teacher Forms as usual: your file for the grades it covers, ALMIRENE's own format for the rest.</p>
               </div>
             </div>
 
@@ -3514,13 +3522,15 @@ export default function Settings() {
               if (!file) return null
               const form = TEMPLATE_TYPES.find(t => t.id === file.type)
               const grades = templateGrades(file)
+              // A form replacing SF2 or SF5 can start from the ready-made DepEd mapping
+              const replaces = form ? normaliseCustomForm(form).replaces : ''
               return (
                 <SfTemplateMapper
                   open
-                  formId={file.type}
+                  formId={SF_TEMPLATE_FILLABLE.includes(replaces) ? replaces : file.type}
                   formLabel={`${form?.label || file.type.toUpperCase()}${grades.length ? ` (${gradeSummary(grades)})` : ''}`}
                   template={file}
-                  fields={form && !form.isDefault ? customMappingFields(form) : undefined}
+                  fields={form ? customMappingFields(form) : undefined}
                   onSave={(mapping) => saveTemplateMapping(file.id, mapping)}
                   onClose={() => setMapperFor(null)}
                 />
@@ -3602,6 +3612,16 @@ export default function Settings() {
                       <GroupedSelect hideAll value={formDraft.listLayout} onChange={v => setFormDraft(d => ({ ...d, listLayout: v }))} options={LIST_LAYOUTS} />
                     </div>
                   )}
+                  <div>
+                    <p className="form-label">Replaces built-in form</p>
+                    <GroupedSelect hideAll value={formDraft.replaces || ''} onChange={v => setFormDraft(d => ({ ...d, replaces: v }))}
+                      options={REPLACEABLE_FORMS.filter(r => !r.value || !replacedBy(r.value, formDraft.id))} />
+                    <p className="text-[11px] text-[var(--color-text-muted)] mt-1">
+                      {formDraft.replaces
+                        ? `Teacher Forms' ${formDraft.replaces.toUpperCase()} card exports this file for the grade levels it has a file for, and ALMIRENE's own ${formDraft.replaces.toUpperCase()} for the rest. This form gets no card of its own.`
+                        : 'Shown as its own card in Teacher Forms, next to the built-in forms.'}
+                    </p>
+                  </div>
                   <label className="flex items-start gap-2.5 text-sm text-[var(--color-text-primary)] cursor-pointer">
                     <input type="checkbox" checked={formDraft.needsMonth} onChange={e => setFormDraft(d => ({ ...d, needsMonth: e.target.checked }))} className="w-4 h-4 mt-0.5 accent-[var(--color-action)]" />
                     <span>Exported per month<span className="block text-xs text-[var(--color-text-muted)]">Teacher Forms asks for a month, and the month's attendance can be placed on it.</span></span>
