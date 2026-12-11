@@ -6,6 +6,7 @@
 // A mapping says where each value goes:
 //   {
 //     sheet: 'Sheet1',                                   // optional; the first visible sheet otherwise
+//     keepOtherSheets: false,                            // optional; other sheets are left out unless true
 //     cells: { schoolId: 'C6', schoolYear: 'I6', … },    // one value per cell (the top-left cell of a merged box)
 //     lists: [                                           // learner lists, e.g. boys and girls on SF2/SF5
 //       { key: 'male', startRow: 13, endRow: 33, columns: { name: 'B', totalAbsent: 'AC' } },
@@ -327,6 +328,35 @@ export function fillPerLearner(ExcelJS, wb, mapping, learners) {
   return learners.length
 }
 
+// ── Leaving the other sheets out ─────────────────────────────────────────────
+
+/** Does a formula or drop-down list read another sheet? ('INPUT DATA'!B5, Sheet2!A1:A9) */
+const readsOtherSheet = (text) => /!/.test(String(text || ''))
+
+/**
+ * Keep only `ws` in the workbook. Its formulas that read other sheets are emptied (those sheets are
+ * gone, and they would show the template's own sample data), the same as a per-learner copy; its own
+ * formulas (a SUM of its cells) stay. Drop-down lists and names that point at other sheets go too,
+ * so Excel opens the file without a repair warning.
+ */
+export function keepOnlySheet(wb, ws) {
+  ws.eachRow({ includeEmpty: false }, row => row.eachCell({ includeEmpty: false }, cell => {
+    const v = cell.value
+    if (v && typeof v === 'object' && (v.formula || v.sharedFormula)) {
+      let text = v.formula
+      try { text = text || cell.formula } catch { /* a shared formula with no master */ }
+      if (readsOtherSheet(text) || !text) cell.value = null
+    }
+  }))
+  const dv = ws.dataValidations?.model
+  if (dv) for (const [addr, rule] of Object.entries(dv)) if ((rule?.formulae || []).some(readsOtherSheet)) delete dv[addr]
+  try {
+    const names = wb.definedNames?.model || []
+    wb.definedNames.model = names.filter(n => (n.ranges || []).every(r => String(r).startsWith(`'${ws.name}'!`) || String(r).startsWith(`${ws.name}!`)))
+  } catch { /* no names */ }
+  for (const other of [...wb.worksheets]) if (other.id !== ws.id) wb.removeWorksheet(other.id)
+}
+
 // ── Whole workbook ───────────────────────────────────────────────────────────
 
 /**
@@ -343,6 +373,7 @@ export async function fillTemplateWorkbook(templateData, mapping, data, ExcelJS)
   }
   const ws = pickSheet(wb, mapping.sheet)
   const rowsAdded = fillSheet(ws, mapping, data)
+  if (!mapping.keepOtherSheets && wb.worksheets.length > 1) keepOnlySheet(wb, ws)
   return { workbook: wb, rowsAdded }
 }
 

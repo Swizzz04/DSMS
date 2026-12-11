@@ -333,3 +333,51 @@ describe('filling the daily columns', () => {
     expect(SF_MAPPING_FIELDS.sf5.days).toBeFalsy()
   })
 })
+
+// ── Only the filled sheet is exported (2c-3c) ──
+import { keepOnlySheet } from '../utils/sfTemplateFill'
+
+describe('leaving the other sheets out', () => {
+  async function makeBook() {
+    const wb = new ExcelJS.Workbook()
+    const input = wb.addWorksheet('INPUT DATA')
+    input.getCell('A1').value = 'SAMPLE LEARNER'
+    const card = wb.addWorksheet('Report Card')
+    card.getCell('B2').value = { formula: "'INPUT DATA'!A1", result: 'SAMPLE LEARNER' }
+    card.getCell('C3').value = 5
+    card.getCell('C4').value = 6
+    card.getCell('C5').value = { formula: 'SUM(C3:C4)', result: 11 }
+    card.dataValidations.add('B2', { type: 'list', allowBlank: true, formulae: ["'INPUT DATA'!$A$1:$A$9"] })
+    card.dataValidations.add('D2', { type: 'list', allowBlank: true, formulae: ['"M,F"'] })
+    const buffer = await wb.xlsx.writeBuffer()
+    return 'data:x;base64,' + Buffer.from(buffer).toString('base64')
+  }
+  const mapping = { sheet: 'Report Card', cells: { schoolName: 'A1' }, lists: [] }
+
+  it('keeps only the mapped sheet; formulas that read other sheets are emptied, its own stay', async () => {
+    const { workbook } = await fillTemplateWorkbook(await makeBook(), mapping, { cells: { schoolName: 'Test School' } }, ExcelJS)
+    expect(workbook.worksheets.map(w => w.name)).toEqual(['Report Card'])
+    const ws = workbook.getWorksheet('Report Card')
+    expect(ws.getCell('A1').value).toBe('Test School')
+    expect(ws.getCell('B2').value).toBeNull()
+    expect(ws.getCell('C5').value).toMatchObject({ formula: 'SUM(C3:C4)' })
+    expect(Object.keys(ws.dataValidations.model)).toEqual(['D2'])     // the list from INPUT DATA is gone
+    // and it still saves
+    const again = new ExcelJS.Workbook()
+    await again.xlsx.load(await workbook.xlsx.writeBuffer())
+    expect(again.worksheets.length).toBe(1)
+  })
+
+  it('keeps the whole workbook when the mapping says so', async () => {
+    const { workbook } = await fillTemplateWorkbook(await makeBook(), { ...mapping, keepOtherSheets: true }, { cells: { schoolName: 'X' } }, ExcelJS)
+    expect(workbook.worksheets.map(w => w.name)).toEqual(['INPUT DATA', 'Report Card'])
+    expect(workbook.getWorksheet('Report Card').getCell('B2').value).toMatchObject({ formula: "'INPUT DATA'!A1" })
+  })
+
+  it('keepOnlySheet works on its own', async () => {
+    const wb = new ExcelJS.Workbook()
+    await wb.xlsx.load(Buffer.from((await makeBook()).split(',')[1], 'base64'))
+    keepOnlySheet(wb, wb.getWorksheet('Report Card'))
+    expect(wb.worksheets.length).toBe(1)
+  })
+})
