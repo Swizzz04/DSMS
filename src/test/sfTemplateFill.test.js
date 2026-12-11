@@ -381,3 +381,28 @@ describe('leaving the other sheets out', () => {
     expect(wb.worksheets.length).toBe(1)
   })
 })
+
+// ── Grades table on a one-per-learner form (2c-3d) ──
+describe('a report card with a grades table, one copy per learner', () => {
+  it('fills each learner\'s grades in the subject rows; an unplaced subject is skipped', async () => {
+    const wb = new ExcelJS.Workbook()
+    const ws = wb.addWorksheet('SF9')
+    ws.getCell('A5').value = 'Filipino'; ws.getCell('A6').value = 'Mathematics'
+    const fileData = 'data:x;base64,' + Buffer.from(await wb.xlsx.writeBuffer()).toString('base64')
+    const mapping = {
+      perLearner: true, sheet: 'SF9', lists: [], cells: { name: 'B2', present_jun: 'B10' },
+      grid: { rows: { Filipino: 5, mathematics: 6, Science: null }, columns: { p1: 'B', p2: 'C', final: 'F', remarks: 'G' } },
+    }
+    const learners = [
+      { sheetName: 'CRUZ, Ana', cells: { name: 'CRUZ, Ana', present_jun: 19 }, grid: { Filipino: { p1: 90, p2: 88, final: 89, remarks: 'Passed' }, Mathematics: { p1: 74, final: 74, remarks: 'Failed' } } },
+      { sheetName: 'DIAZ, Ben', cells: { name: 'DIAZ, Ben', present_jun: '' }, grid: {} },
+    ]
+    const { workbook } = await fillTemplateWorkbook(fileData, mapping, learners, ExcelJS)
+    const ana = workbook.getWorksheet('CRUZ, Ana'), ben = workbook.getWorksheet('DIAZ, Ben')
+    const row = (w, r) => ['A', 'B', 'C', 'F', 'G'].map(c => w.getCell(`${c}${r}`).value)
+    expect(row(ana, 5)).toEqual(['Filipino', 90, 88, 89, 'Passed'])
+    expect(row(ana, 6)).toEqual(['Mathematics', 74, null, 74, 'Failed'])   // subject names match regardless of case
+    expect(ana.getCell('B10').value).toBe(19)
+    expect(row(ben, 5)).toEqual(['Filipino', null, null, null, null])
+  })
+})

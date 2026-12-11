@@ -11,6 +11,36 @@
 // a key added here must be supplied there (a test checks that every key gets a value).
 // Keys are stored in saved mappings: rename one only with a migration.
 
+/** The months of a school year, June to May: [key, label]. Keys are used in field keys (present_jun). */
+export const SCHOOL_MONTHS = [
+  ['jun', 'June'], ['jul', 'July'], ['aug', 'August'], ['sep', 'September'], ['oct', 'October'], ['nov', 'November'],
+  ['dec', 'December'], ['jan', 'January'], ['feb', 'February'], ['mar', 'March'], ['apr', 'April'], ['may', 'May'],
+]
+
+// Attendance for each month of the school year (report cards like SF9, and class attendance sheets).
+// A month with no school days gives blanks, as a report card shows for the months still to come.
+const MONTHLY_ATTENDANCE = [
+  ...SCHOOL_MONTHS.map(([k, label]) => ({ scope: 'header', group: 'Attendance by month', key: `schoolDays_${k}`, label: `School days: ${label}`, sample: '20' })),
+  { scope: 'header', group: 'Attendance by month', key: 'schoolDaysTotal', label: 'School days: whole year', sample: '200' },
+  ...SCHOOL_MONTHS.map(([k, label]) => ({ scope: 'learner', group: 'Attendance by month', key: `present_${k}`, label: `Days present: ${label}`, sample: '19' })),
+  { scope: 'learner', group: 'Attendance by month', key: 'presentTotal', label: 'Days present: whole year', sample: '190' },
+  ...SCHOOL_MONTHS.map(([k, label]) => ({ scope: 'learner', group: 'Attendance by month', key: `absent_${k}`, label: `Days absent: ${label}`, sample: '1' })),
+  { scope: 'learner', group: 'Attendance by month', key: 'absentTotal', label: 'Days absent: whole year', sample: '10' },
+]
+
+/**
+ * The columns of a grades table (one row per subject, on a one-per-learner form like SF9). Periods go
+ * by position, so one mapping serves a quarter year (Q1–Q4) and a term year (T1–T3).
+ */
+export const GRADE_COLUMNS = [
+  { key: 'p1',      label: '1st quarter / term' },
+  { key: 'p2',      label: '2nd quarter / term' },
+  { key: 'p3',      label: '3rd quarter / term' },
+  { key: 'p4',      label: '4th quarter (quarter years only)' },
+  { key: 'final',   label: 'Final grade' },
+  { key: 'remarks', label: 'Remarks (Passed / Failed)' },
+]
+
 export const FORM_FIELD_LIBRARY = [
   // School (Settings → School Info)
   { scope: 'header',  group: 'School',     key: 'schoolName',   label: 'School name',            sample: 'Sample School' },
@@ -50,7 +80,8 @@ export const FORM_FIELD_LIBRARY = [
   { scope: 'learner', group: 'Attendance', key: 'totalPresent', label: 'Days present (month, late counts as present)', sample: '20' },
   { scope: 'learner', group: 'Attendance', key: 'totalAbsent',  label: 'Days absent (month)',    sample: '1' },
   { scope: 'learner', group: 'Attendance', key: 'totalTardy',   label: 'Days tardy (month)',     sample: '0' },
-  // Grades (posted grades, last grading period of the school year)
+  ...MONTHLY_ATTENDANCE,
+  // Grades (submitted grades, last grading period of the school year; a subject's grades by period go in a grades table)
   { scope: 'learner', group: 'Grades',     key: 'gwa',          label: 'General average',        sample: '88' },
   { scope: 'learner', group: 'Grades',     key: 'action',       label: 'Action taken (PROMOTED / RETAINED)', sample: 'PROMOTED' },
   { scope: 'learner', group: 'Grades',     key: 'failedAreas',  label: 'Failed learning areas',  sample: '' },

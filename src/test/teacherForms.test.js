@@ -313,3 +313,99 @@ describe('buildSF2Data has the school days for the plain SF2 sheet', () => {
     expect(data.days).toContain('2026-06-13')
   })
 })
+
+// ── Grades on the forms, the grades table and attendance by month (2c-3d) ──
+import { getGradesForSection, learnerGradeTable, monthlyAttendance, getSubjectsForGrades, getAttendanceForSchoolYear, perLearnerSheets, FORM_GRADE_STATUSES } from '../utils/teacherFormsBridge'
+
+describe('getGradesForSection reads what the e-Class Record saves', () => {
+  const SY = '2026-2027'
+  // The e-Class Record saves sectionId (no grade or section name) and draft → submitted
+  const g = (studentId, subjectName, period, transmuted, status, extra = {}) =>
+    ({ studentId, subjectName, period, transmuted, status, campusKey: 'Carcar', schoolYear: SY, sectionId: 'sec-7a', ...extra })
+  beforeEach(() => {
+    localStorage.setItem('almirene_subject_loads', JSON.stringify({
+      Carcar: { [SY]: { basicEdSections: { 'Grade 7': [{ id: 'sec-7a', defaultName: 'Grade 7-A', displayName: 'Tanzanite' }, { id: 'sec-7b', defaultName: 'Grade 7-B' }] } } },
+    }))
+    localStorage.setItem('almirene_grades', JSON.stringify([
+      g('s1', 'Math', 'Q1', 90, 'submitted'),
+      g('s1', 'Math', 'Q2', 88, 'approved'),
+      g('s1', 'Math', 'Q3', 80, 'draft'),                          // never on a form
+      g('s1', 'English', 'Q1', 85, 'posted'),
+      g('s2', 'Math', 'Q1', 70, 'submitted', { sectionId: 'sec-7b' }),  // another section
+      g('s1', 'Math', 'Q4', 99, 'submitted', { schoolYear: '2025-2026' }),
+      { studentId: 's9', subjectName: 'Science', period: 'Q1', transmuted: 82, status: 'submitted', campusKey: 'Carcar', gradeLevel: 'Grade 7', section: 'Tanzanite' }, // older record
+    ]))
+  })
+  it('submitted, approved and posted count; drafts, other sections and other years do not', () => {
+    expect(FORM_GRADE_STATUSES).toEqual(['submitted', 'approved', 'posted'])
+    const got = getGradesForSection('Carcar City Campus', 'Grade 7', 'Tanzanite', SY)
+    expect(got.map(x => `${x.studentId} ${x.subjectName} ${x.period}`).sort()).toEqual(['s1 English Q1', 's1 Math Q1', 's1 Math Q2', 's9 Science Q1'])
+  })
+})
+
+describe('learnerGradeTable', () => {
+  const rec = (subjectName, period, transmuted, updatedAt = '') => ({ subjectName, period, transmuted, updatedAt })
+  it('periods by position, final = rounded average so far, Passed / Failed', () => {
+    const t = learnerGradeTable([rec('Math', 'Q1', 90), rec('Math', 'Q2', 85), rec('English', 'Q1', 70), rec('English', 'Q2', 74)], ['Filipino', 'Math', 'English'], ['Q1', 'Q2', 'Q3', 'Q4'])
+    expect(Object.keys(t)).toEqual(['Filipino', 'Math', 'English'])
+    expect(t.Math).toEqual({ p1: 90, p2: 85, p3: '', p4: '', final: 88, remarks: 'Passed' })
+    expect(t.English).toMatchObject({ final: 72, remarks: 'Failed' })
+    expect(t.Filipino).toEqual({ p1: '', p2: '', p3: '', p4: '', final: '', remarks: '' })
+  })
+  it('a term year fills p1–p3; a subject not in Subject Load is added; the latest record wins', () => {
+    const t = learnerGradeTable([rec('Math', 'T1', 80, '2026-08-01'), rec('Math', 'T1', 84, '2026-09-01'), rec('Art', 'T2', 90)], ['Math'], ['T1', 'T2', 'T3'])
+    expect(t.Math.p1).toBe(84)
+    expect(t.Math.p4).toBeUndefined()
+    expect(Object.keys(t)).toEqual(['Math', 'Art'])
+  })
+})
+
+describe('monthlyAttendance', () => {
+  const byStudent = {
+    s1: { '2026-06-01': 'present', '2026-06-02': 'absent', '2026-06-03': 'late', '2026-07-01': 'present' },
+    s2: { '2026-06-01': 'absent', '2026-06-04': 'present' },
+  }
+  it('school days per month are the days attendance was taken; months with none are blank', () => {
+    const { cells } = monthlyAttendance(byStudent, '2026-2027')
+    expect(cells.schoolDays_jun).toBe(4)
+    expect(cells.schoolDays_jul).toBe(1)
+    expect(cells.schoolDays_aug).toBe('')
+    expect(cells.schoolDaysTotal).toBe(5)
+  })
+  it('each learner: present (late counts) and absent per month, and totals', () => {
+    const { byLearner } = monthlyAttendance(byStudent, '2026-2027')
+    expect(byLearner('s1')).toMatchObject({ present_jun: 2, absent_jun: 1, present_jul: 1, absent_jul: 0, present_aug: '', presentTotal: 3, absentTotal: 1 })
+    expect(byLearner('nobody', 's2')).toMatchObject({ present_jun: 1, absent_jun: 1 })
+  })
+  it('no attendance at all: everything blank', () => {
+    const { cells, byLearner } = monthlyAttendance({}, '2026-2027')
+    expect(cells.schoolDaysTotal).toBe('')
+    expect(byLearner('s1').presentTotal).toBe('')
+  })
+})
+
+describe('the year\'s attendance and subjects for a form', () => {
+  const SY = '2026-2027'
+  beforeEach(() => {
+    localStorage.setItem('almirene_subject_loads', JSON.stringify({
+      Carcar: { [SY]: {
+        basicEdSections: { 'Grade 7': [{ id: 'sec-7a', defaultName: 'Grade 7-A' }] },
+        basicEdSubjects: { 'Grade 7': ['Filipino', 'English'], 'Grade 8': ['English', 'Science'], 'Grade 1': ['Language'] },
+      } },
+    }))
+    const r = (date, schoolYear = SY) => ({ studentId: 's1', date, status: 'present', campusKey: 'Carcar', schoolYear, sectionId: 'sec-7a' })
+    localStorage.setItem('almirene_attendance', JSON.stringify([r('2026-06-01'), r('2027-03-01'), r('2026-05-30'), r('2027-06-01', '2027-2028')]))
+  })
+  it('June to May only', () => {
+    expect(Object.keys(getAttendanceForSchoolYear('Carcar', 'Grade 7', 'Grade 7-A', SY).s1).sort()).toEqual(['2026-06-01', '2027-03-01'])
+  })
+  it('subjects of the file\'s grade levels, in Subject Load order; all grades when none are set', () => {
+    expect(getSubjectsForGrades('Carcar City Campus', ['Grade 7', 'Grade 8'], SY)).toEqual(['Filipino', 'English', 'Science'])
+    expect(getSubjectsForGrades('Carcar', [], SY)).toEqual(['Filipino', 'English', 'Science', 'Language'])
+    expect(getSubjectsForGrades('Carcar', ['Grade 10'], SY)).toEqual([])
+  })
+  it('each learner\'s sheet carries its grades table', () => {
+    const sheets = perLearnerSheets({ cells: {}, learners: [{ name: 'Ana', grades: { Math: { p1: 90 } } }] })
+    expect(sheets[0].grid).toEqual({ Math: { p1: 90 } })
+  })
+})

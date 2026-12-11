@@ -65,13 +65,13 @@ export function describeCustomForm(form) {
 
 /**
  * What the Map fields editor asks for on a custom form:
- *   perLearner → values on one sheet (copied per learner), no lists
+ *   perLearner → values on one sheet (copied per learner), no lists, and a grades table (SF9)
  *   classList  → one list of all learners, or a Boys and a Girls list
  *   classList exported per month → also "Daily columns" (a mark per school day, like SF2)
  */
 export function customMappingFields(form) {
   const f = normaliseCustomForm(form)
-  if (f.kind === 'perLearner') return { lists: [], perLearner: true }
+  if (f.kind === 'perLearner') return { lists: [], perLearner: true, grid: true }
   const lists = f.listLayout === 'bySex'
     ? [{ key: 'male', label: 'Boys' }, { key: 'female', label: 'Girls' }]
     : [{ key: 'all', label: 'Learners' }]

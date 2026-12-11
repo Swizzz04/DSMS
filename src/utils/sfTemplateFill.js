@@ -247,8 +247,12 @@ export function fillGrid(ws, grid, values = {}) {
   const norm = (s) => String(s || '').trim().toLowerCase()
   const byName = Object.fromEntries(Object.entries(values).map(([k, v]) => [norm(k), v]))
   for (const [area, row] of Object.entries(grid.rows)) {
+    if (!Number(row)) continue                       // a subject added but not placed yet
     const v = byName[norm(area)] || {}
-    for (const [field, col] of Object.entries(grid.columns)) writeCell(ws, Number(row), colToNumber(col), v[field] ?? null)
+    for (const [field, col] of Object.entries(grid.columns)) {
+      const c = colToNumber(col)
+      if (c) writeCell(ws, Number(row), c, v[field] ?? null)
+    }
   }
 }
 

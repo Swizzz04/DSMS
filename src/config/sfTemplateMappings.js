@@ -52,6 +52,18 @@ export const SF_MAPPING_FIELDS = {
   sf5: { lists: [{ key: 'male', label: 'Boys' }, { key: 'female', label: 'Girls' }] },
 }
 
+/**
+ * Made-up grades for a grades table in the sample preview: one row per subject placed in the mapping.
+ * Pure: the preview shows them on the first made-up learner's sheet.
+ */
+export function sampleGradesFor(subjects = []) {
+  return Object.fromEntries(subjects.map((sub, i) => {
+    const p = [84 + (i % 5), 85 + (i % 6), 86 + (i % 4), 87 + (i % 3)]
+    const final = Math.round(p.reduce((a, b) => a + b, 0) / p.length)
+    return [sub, { p1: p[0], p2: p[1], p3: p[2], p4: p[3], final, remarks: 'Passed' }]
+  }))
+}
+
 // Made-up learners for the editor's sample preview (never real learners)
 const SAMPLE_BOYS  = [['ABAD', 'Carlo', 'M.'], ['BAUTISTA', 'Luis', 'R.'], ['CRUZ', 'Miguel', 'A.'], ['DIAZ', 'Paolo', 'S.'], ['ESPINO', 'Rafael', 'T.']]
 const SAMPLE_GIRLS = [['AQUINO', 'Bea', 'L.'], ['CASTRO', 'Dana', 'P.'], ['FLORES', 'Ella', 'M.'], ['GARCIA', 'Ivy', 'R.'], ['LOPEZ', 'Mia', 'C.']]
