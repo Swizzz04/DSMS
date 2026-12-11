@@ -25,7 +25,7 @@ describe('form field library', () => {
 
   it('groups fields for the picker and leaves out placed ones', () => {
     const groups = formFieldGroups('header', ['schoolId'])
-    expect(groups.map(g => g.label)).toEqual(['School', 'Class'])
+    expect(groups.map(g => g.label)).toEqual(['School', 'Class', 'Attendance'])
     expect(groups[0].options.map(o => o.value)).not.toContain('schoolId')
     expect(formFieldLabel('gwa')).toBe('General average')
     expect(formFieldLabel('gone')).toBe('gone')

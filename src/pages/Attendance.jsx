@@ -5,7 +5,7 @@
  *
  * Teacher workflow:
  *   1. Select subject/section → select    
- *   2. Mark each student: Present / Absent / Late / Excused
+ *   2. Mark each student: Present / Absent / Late (an excused learner is marked Present)
  *   3. Save → records stored → engine computes rates → alerts fire
  *
  * Views:
@@ -66,21 +66,18 @@ const STATUS_OPTIONS = [
   { id: 'present', label: 'Present', short: 'P', color: 'green' },
   { id: 'absent',  label: 'Absent',  short: 'A', color: 'red'   },
   { id: 'late',    label: 'Late',    short: 'L', color: 'amber' },
-  { id: 'excused', label: 'Excused', short: 'E', color: 'blue'  },
 ]
 
 const BTN_CLASS = {
   present: 'border-[var(--color-success-border)] text-[var(--color-success-text)] bg-[var(--color-success-light)]',
   absent:  'border-[var(--color-error-border)] text-[var(--color-error-text)] bg-[var(--color-error-light)]',
   late:    'border-[var(--color-warning-border)] text-[var(--color-warning-text)] bg-[var(--color-warning-light)]',
-  excused: 'border-[var(--color-info-border)] text-[var(--color-info-text)] bg-[var(--color-info-light)]',
 }
 
 const BTN_ACTIVE = {
   present: 'bg-[var(--color-success)] border-[var(--color-success)] text-[var(--color-text-inverse)]',
   absent:  'bg-[var(--color-error)] border-[var(--color-error)] text-[var(--color-text-inverse)]',
   late:    'bg-[var(--color-warning)] border-[var(--color-warning)] text-[var(--color-text-inverse)]',
-  excused: 'bg-[var(--color-info)] border-[var(--color-info)] text-[var(--color-text-inverse)]',
 }
 
 // Summary-table count columns (label + colour per status), used on phone and desktop.
@@ -88,7 +85,6 @@ const COUNT_COLS = [
   { key: 'present', label: 'Present', cls: 'text-[var(--color-success-text)]' },
   { key: 'absent',  label: 'Absent',  cls: 'text-[var(--color-error-text)]'   },
   { key: 'late',    label: 'Late',    cls: 'text-[var(--color-warning-text)]' },
-  { key: 'excused', label: 'Excused', cls: 'text-[var(--color-info-text)]'    },
 ]
 
 // Summary table sorters (module level = stable identity for useTablePaging)
@@ -97,7 +93,6 @@ const SUMMARY_SORTERS = {
   present: (a, b) => (a.stats.present || 0) - (b.stats.present || 0),
   absent:  (a, b) => (a.stats.absent  || 0) - (b.stats.absent  || 0),
   late:    (a, b) => (a.stats.late    || 0) - (b.stats.late    || 0),
-  excused: (a, b) => (a.stats.excused || 0) - (b.stats.excused || 0),
   percent: (a, b) => (a.stats.attendancePercent || 0) - (b.stats.attendancePercent || 0),
   status:  (a, b) => Number(!!b.stats.isAtRisk) - Number(!!a.stats.isAtRisk),   // asc = At Risk first
 }
@@ -240,7 +235,7 @@ function SummaryTable({ summary }) {
   const { rows, sort, onSort, page, pageCount, total, setPage, pageSize, setPageSize } = useTablePaging(summary, {
     sorters:     SUMMARY_SORTERS,
     defaultSort: { key: 'percent', dir: 'asc' },            // lowest attendance first, so at-risk students lead
-    descFirst:   ['present', 'absent', 'late', 'excused'],
+    descFirst:   ['present', 'absent', 'late'],
     resetOn:     [summary.length],
   })
 
@@ -254,7 +249,7 @@ function SummaryTable({ summary }) {
               <p className="text-sm font-medium text-[var(--color-text-primary)]">{studentName}</p>
               <StatusPill stats={stats} />
             </div>
-            <div className="grid grid-cols-4 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               {COUNT_COLS.map(c => (
                 <div key={c.key} className="text-center">
                   <p className={`text-sm font-semibold ${c.cls}`}>{stats[c.key]}</p>

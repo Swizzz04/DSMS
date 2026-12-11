@@ -15,9 +15,20 @@ export const DEFAULT_ATTENDANCE_CONFIG = {
   minAttendancePercent:  80,
   maxAbsencesBeforeFlag: 3,
   latesPerAbsence:       3,
-  excusedAbsenceCounts:  true,
   alertRecipients:       ['parent', 'adviser'],
   reportFormat:          'deped_sf2',
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// STATUSES
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** The statuses a learner can be marked with. (There is no "excused": an excused learner is marked present.) */
+export const ATTENDANCE_STATUSES = ['present', 'absent', 'late']
+
+/** A saved status as it is counted now: records saved as 'excused' before it was removed count as present. */
+export function normaliseStatus(status) {
+  return status === 'excused' ? 'present' : status
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -30,7 +41,7 @@ export const DEFAULT_ATTENDANCE_CONFIG = {
  * @param {object[]} records        — attendance records for this student
  * @param {object}   attendanceConfig
  * @returns {{
- *   totalDays, present, absent, late, excused,
+ *   totalDays, present, absent, late,
  *   absenceEquivalent, attendancePercent,
  *   isAtRisk, shouldNotify, consecutiveAbsences
  * }}
@@ -38,15 +49,14 @@ export const DEFAULT_ATTENDANCE_CONFIG = {
 export function computeStudentAttendance(records, attendanceConfig) {
   const cfg = { ...DEFAULT_ATTENDANCE_CONFIG, ...attendanceConfig }
 
+  const statusOf  = (r) => normaliseStatus(r.status)
   const totalDays = records.length
-  const present   = records.filter(r => r.status === 'present').length
-  const absent    = records.filter(r => r.status === 'absent').length
-  const late      = records.filter(r => r.status === 'late').length
-  const excused   = records.filter(r => r.status === 'excused').length
+  const present   = records.filter(r => statusOf(r) === 'present').length
+  const absent    = records.filter(r => statusOf(r) === 'absent').length
+  const late      = records.filter(r => statusOf(r) === 'late').length
 
-  // Absence equivalent — excused may or may not count depending on config
-  const countedAbsences = cfg.excusedAbsenceCounts ? (absent + excused) : absent
-  const absenceEquivalent = countedAbsences + Math.floor(late / cfg.latesPerAbsence)
+  // Absence equivalent: absences, plus one for every `latesPerAbsence` lates
+  const absenceEquivalent = absent + Math.floor(late / cfg.latesPerAbsence)
 
   const attendancePercent = totalDays > 0
     ? Math.round(((totalDays - absenceEquivalent) / totalDays) * 10000) / 100
@@ -59,7 +69,7 @@ export function computeStudentAttendance(records, attendanceConfig) {
   let consecutiveAbsences = 0
   let maxConsecutive = 0
   for (const r of sorted) {
-    const isAbsent = r.status === 'absent' || (cfg.excusedAbsenceCounts && r.status === 'excused')
+    const isAbsent = statusOf(r) === 'absent'
     if (isAbsent) {
       consecutiveAbsences++
       if (consecutiveAbsences > maxConsecutive) maxConsecutive = consecutiveAbsences
@@ -75,7 +85,6 @@ export function computeStudentAttendance(records, attendanceConfig) {
     present,
     absent,
     late,
-    excused,
     absenceEquivalent,
     attendancePercent,
     isAtRisk,
@@ -190,7 +199,7 @@ export function generateSF2(sectionRecords, month, schoolConfig) {
         days:        {},
       }
     }
-    byStudent[r.studentId].days[r.date] = r.status
+    byStudent[r.studentId].days[r.date] = normaliseStatus(r.status)
   })
 
   const students = Object.values(byStudent)
@@ -199,12 +208,11 @@ export function generateSF2(sectionRecords, month, schoolConfig) {
       const present     = dayStatuses.filter(st => st === 'present').length
       const absent      = dayStatuses.filter(st => st === 'absent').length
       const late        = dayStatuses.filter(st => st === 'late').length
-      const excused     = dayStatuses.filter(st => st === 'excused').length
       return {
         studentId:   s.studentId,
         studentName: s.studentName,
         dayStatuses,
-        totals: { present, absent, late, excused, daysOfClass: schoolDays.length },
+        totals: { present, absent, late, daysOfClass: schoolDays.length },
       }
     })
     .sort((a, b) => a.studentName.localeCompare(b.studentName))
@@ -229,6 +237,5 @@ export function getStatusStyle(status) {
     present: { bg: 'bg-[var(--color-success-light)]', text: 'text-[var(--color-success-text)]', label: 'P' },
     absent:  { bg: 'bg-[var(--color-error-light)]',   text: 'text-[var(--color-error-text)]',   label: 'A' },
     late:    { bg: 'bg-[var(--color-warning-light)]', text: 'text-[var(--color-warning-text)]', label: 'L' },
-    excused: { bg: 'bg-[var(--color-info-light)]',    text: 'text-[var(--color-info-text)]',    label: 'E' },
-  }[status] ?? { bg: 'bg-[var(--color-bg-subtle)]', text: 'text-[var(--color-text-muted)]', label: '—' }
+  }[normaliseStatus(status)] ?? { bg: 'bg-[var(--color-bg-subtle)]', text: 'text-[var(--color-text-muted)]', label: '—' }
 }

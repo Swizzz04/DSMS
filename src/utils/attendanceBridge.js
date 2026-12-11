@@ -14,6 +14,7 @@ import {
   computeStudentAttendance,
   getAtRiskStudents,
   DEFAULT_ATTENDANCE_CONFIG,
+  normaliseStatus,
 } from '../engines/attendanceEngine'
 
 const ATTENDANCE_KEY   = 'almirene_attendance'
@@ -23,8 +24,12 @@ const ATTENDANCE_EVENT = 'almirene_attendance_updated'
 // INTERNAL HELPERS
 // ─────────────────────────────────────────────────────────────────────────────
 
+// Records saved as 'excused' (before that status was removed) are read as present
 function load() {
-  try { return JSON.parse(localStorage.getItem(ATTENDANCE_KEY) || '[]') }
+  try {
+    const all = JSON.parse(localStorage.getItem(ATTENDANCE_KEY) || '[]')
+    return Array.isArray(all) ? all.map(r => (r?.status === 'excused' ? { ...r, status: normaliseStatus(r.status) } : r)) : []
+  }
   catch { return [] }
 }
 
@@ -166,7 +171,7 @@ export function saveBulkAttendance(records) {
  * @param {string}      studentId
  * @param {string}      schoolYear
  * @param {string|null} subjectId — null for Basic Ed daily; subject ID for college
- * @returns {{ totalDays, present, absent, late, excused, absenceEquivalent, attendancePercent, isAtRisk }}
+ * @returns {{ totalDays, present, absent, late, absenceEquivalent, attendancePercent, isAtRisk }}
  */
 export function getStudentAttendanceSummary(studentId, schoolYear, subjectId = null) {
   const records = load().filter(r =>

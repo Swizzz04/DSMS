@@ -11,8 +11,15 @@
 //       { key: 'male', startRow: 13, endRow: 33, columns: { name: 'B', totalAbsent: 'AC' } },
 //     ],
 //     grid:  { rows: { Filipino: 32, … }, columns: { t1: 'F', t2: 'G', t3: 'H', final: 'I' } },  // SF9 grades
+//     days:  { dateRow: 11, weekdayRow: 12, firstCol: 'D', lastCol: 'AB',                       // SF2 daily columns
+//              absentMark: 'x', lateMark: 'L',
+//              totalRows: { male: 34, female: 60, all: 61 } },     // optional: learners present each day
 //   }
-// and the data has the same shape: { cells: {…}, lists: { male: [ {name, …} ] }, grid: { Filipino: { t1: 85 } } }.
+// and the data has the same shape: { cells: {…}, lists: { male: [ {name, …} ] }, grid: { Filipino: { t1: 85 } },
+//   days: ['2026-06-01', …] }. With `days`, each learner row's `attendance` ({ 'YYYY-MM-DD': status })
+// puts a mark in that day's column; present is left blank, as on the DepEd form. A total row gets, under
+// each day, how many learners of that list were present (late counts as present); a day nobody was
+// marked on (a holiday) is left blank.
 //
 // When a list has more learners than the template's rows, rows are added inside the list, styled like
 // its rows, so everyone fits and everything below moves down. One sheet can also be copied once per
@@ -133,21 +140,102 @@ function listColumnSpan(ws, row, colNumbers) {
   return [lo, hi]
 }
 
+// ── Daily columns (SF2) ──────────────────────────────────────────────────────
+
+/** The weekday letters the DepEd SF2 uses (Sunday is never a school day there). */
+const WEEKDAY_LETTERS = ['SU', 'M', 'T', 'W', 'TH', 'F', 'S']
+
+/** 'YYYY-MM-DD' → 'M', 'T', 'W', 'TH', 'F', 'S' ('' if not a date). Read as a calendar date, no time zone. */
+export function weekdayLetter(date) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date || ''))
+  return m ? WEEKDAY_LETTERS[new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()] : ''
+}
+
+/**
+ * The mapping's daily columns ready to fill, or null when the mapping has none or no dates were given:
+ * { first, last, dates } with the column numbers and the dates that fit (extra dates are left out).
+ */
+export function dayColumns(daysMap, dates) {
+  if (!daysMap?.firstCol || !daysMap?.lastCol || !Array.isArray(dates)) return null
+  const first = colToNumber(daysMap.firstCol), last = colToNumber(daysMap.lastCol)
+  if (!first || !last || last < first) return null
+  return { ...daysMap, first, last, dates: dates.slice(0, last - first + 1) }
+}
+
+/** How many dates don't fit the mapping's daily columns (0 when they all fit, or there are none). */
+export function daysLeftOut(daysMap, dates) {
+  const d = dayColumns(daysMap, dates)
+  return d ? dates.length - d.dates.length : 0
+}
+
+/** The mark for one day's status: absent and late get a mark; present stays blank. */
+export function dayMark(daysMap, status) {
+  const marks = {
+    absent: daysMap?.absentMark ?? 'x',
+    late:   daysMap?.lateMark   ?? 'L',
+  }
+  return marks[status] || null
+}
+
+/**
+ * Learners present on each day of `days.dates` (late counts as present), for one list of learner rows.
+ * A day on which none of them has a record is '' (no class, or attendance not taken).
+ */
+export function presentPerDay(dates, rows = []) {
+  return dates.map(date => {
+    const statuses = rows.map(r => r?.attendance?.[date]).filter(Boolean)
+    return statuses.length ? statuses.filter(s => s === 'present' || s === 'late').length : ''
+  })
+}
+
+/**
+ * Write the TOTAL per day rows. `shiftOf(row)` gives how far rows added to the lists moved that row down.
+ * `lists` = the learner rows by list key ('male', 'female', 'all').
+ */
+export function fillDayTotals(ws, days, lists, shiftOf = () => 0) {
+  for (const [key, row] of Object.entries(days.totalRows || {})) {
+    if (!row) continue
+    const r = Number(row) + shiftOf(Number(row))
+    const counts = presentPerDay(days.dates, lists?.[key] || [])
+    for (let c = days.first; c <= days.last; c++) {
+      const i = c - days.first
+      writeCell(ws, r, c, i < counts.length && counts[i] !== '' ? counts[i] : null)
+    }
+  }
+}
+
+/** Day numbers and weekday letters over the daily columns; columns with no school day are emptied. */
+export function fillDayHeader(ws, days) {
+  for (let c = days.first; c <= days.last; c++) {
+    const date = days.dates[c - days.first]
+    if (days.dateRow)    writeCell(ws, Number(days.dateRow), c, date ? Number(date.slice(8, 10)) : null)
+    if (days.weekdayRow) writeCell(ws, Number(days.weekdayRow), c, date ? weekdayLetter(date) : null)
+  }
+}
+
 /**
  * Fill one learner list. Clears the list's own rows first (a template may hold sample names), adds rows
- * when there are more learners than rows, and returns how many rows were added.
+ * when there are more learners than rows, and returns how many rows were added. With `days`
+ * (from dayColumns), each row also gets its marks in the daily columns.
  */
-export function fillList(ws, list, rows = []) {
+export function fillList(ws, list, rows = [], days = null) {
   const { startRow, endRow, columns = {} } = list
   if (!startRow || !endRow || endRow < startRow) return 0
   const capacity = endRow - startRow + 1
   const cols = Object.entries(columns).map(([field, col]) => [field, colToNumber(col)])
-  const span = cols.length ? listColumnSpan(ws, startRow, cols.map(([, c]) => c)) : null
+  const spanCols = [...cols.map(([, c]) => c), ...(days ? [days.first, days.last] : [])]
+  const span = spanCols.length ? listColumnSpan(ws, startRow, spanCols) : null
   const added = insertRowsInList(ws, startRow, endRow, Math.max(0, rows.length - capacity), span)
   const last = endRow + added
   for (let r = startRow; r <= last; r++) {
     const item = rows[r - startRow]
     for (const [field, c] of cols) writeCell(ws, r, c, item ? (item[field] ?? null) : null)
+    if (days) {
+      for (let c = days.first; c <= days.last; c++) {
+        const date = days.dates[c - days.first]
+        writeCell(ws, r, c, item && date ? dayMark(days, item.attendance?.[date]) : null)
+      }
+    }
   }
   return added
 }
@@ -170,9 +258,18 @@ export function fillGrid(ws, grid, values = {}) {
 export function fillSheet(ws, mapping, data) {
   fillCells(ws, mapping.cells, data.cells)
   fillGrid(ws, mapping.grid, data.grid)
+  const days = dayColumns(mapping.days, data.days)
+  if (days) fillDayHeader(ws, days)
   let added = 0
+  const addedTo = []                                   // [{ endRow, count }] per list, as mapped
   const lists = [...(mapping.lists || [])].sort((a, b) => b.startRow - a.startRow)
-  for (const list of lists) added += fillList(ws, list, data.lists?.[list.key] || [])
+  for (const list of lists) {
+    const n = fillList(ws, list, data.lists?.[list.key] || [], days)
+    addedTo.push({ endRow: list.endRow, count: n })
+    added += n
+  }
+  // A total row moves down by the rows added to every list above it
+  if (days) fillDayTotals(ws, days, data.lists, (row) => addedTo.filter(l => l.endRow < row).reduce((a, l) => a + l.count, 0))
   return added
 }
 
@@ -308,7 +405,7 @@ export function sheetPreview(ws, { maxRows = 220, maxCols = 60 } = {}) {
  */
 export function mappingProblems(mapping, fields) {
   const out = []
-  const labelOf = (key) => fields?.lists?.find(l => l.key === key)?.label || key
+  const labelOf = (key) => fields?.lists?.find(l => l.key === key)?.label || (key === 'all' ? 'Combined' : key)
   const lists = mapping?.lists || []
   // A per-learner form has no lists: it needs at least one value placed on the sheet
   if (mapping?.perLearner && !Object.values(mapping.cells || {}).some(Boolean)) out.push('Place at least one value on the sheet.')
@@ -316,6 +413,16 @@ export function mappingProblems(mapping, fields) {
     if (!l.startRow || !l.endRow) out.push(`${labelOf(l.key)}: set the first and last row.`)
     else if (l.endRow < l.startRow) out.push(`${labelOf(l.key)}: the last row is above the first row.`)
     if (!l.columns || !Object.values(l.columns).some(Boolean)) out.push(`${labelOf(l.key)}: place at least one column.`)
+  }
+  const days = mapping?.days
+  if (days) {
+    if (!days.dateRow) out.push('Daily columns: set the row for the dates.')
+    if (!days.firstCol || !days.lastCol) out.push('Daily columns: set the first and last day column.')
+    else if (colToNumber(days.lastCol) < colToNumber(days.firstCol)) out.push('Daily columns: the last day column is before the first.')
+    for (const [key, row] of Object.entries(days.totalRows || {})) {
+      const inside = row && lists.find(l => l.startRow && l.endRow && row >= l.startRow && row <= l.endRow)
+      if (inside) out.push(`${labelOf(key)} total row is inside the ${labelOf(inside.key)} rows.`)
+    }
   }
   for (let i = 0; i < lists.length; i++) for (let j = i + 1; j < lists.length; j++) {
     const a = lists[i], b = lists[j]
