@@ -117,3 +117,73 @@ describe('getTeacherSections', () => {
     expect(getTeacherSections('Talisay', SY, { id: 't1' })).toEqual([])
   })
 })
+
+// ── SF2 attendance: records are saved by section id, and the month must be the right one (2c-3a) ──
+import { monthOfSchoolYear, getSectionIds, getAttendanceForMonth, buildSF2Data } from '../utils/teacherFormsBridge'
+
+describe('monthOfSchoolYear', () => {
+  it.each([
+    ['June', '2026-06'], ['July', '2026-07'], ['December', '2026-12'],
+    ['January', '2027-01'], ['March', '2027-03'], ['May', '2027-05'],
+  ])('%s of 2026-2027 is %s', (m, ym) => {
+    expect(monthOfSchoolYear('2026-2027', m)).toBe(ym)
+  })
+  it('is blank for an unknown month or year', () => {
+    expect(monthOfSchoolYear('2026-2027', 'Juneish')).toBe('')
+    expect(monthOfSchoolYear('', 'June')).toBe('')
+  })
+})
+
+describe('getAttendanceForMonth reads what Attendance saves', () => {
+  const SY = '2026-2027'
+  // Attendance saves campusKey (the key), sectionId, date and status: no grade or section name
+  const rec = (studentId, date, status, extra = {}) => ({ studentId, date, status, campusKey: 'Carcar', schoolYear: SY, sectionId: 'sec-7a', department: 'basicEd', ...extra })
+  beforeEach(() => {
+    localStorage.setItem('almirene_subject_loads', JSON.stringify({
+      Carcar: { [SY]: { basicEdSections: {
+        'Grade 7': [{ id: 'sec-7a', defaultName: 'Grade 7-A', displayName: 'Tanzanite' }, { id: 'sec-7b', defaultName: 'Grade 7-B' }],
+      } } },
+    }))
+    localStorage.setItem('almirene_attendance', JSON.stringify([
+      rec('s1', '2026-06-08', 'absent'),
+      rec('s1', '2026-06-09', 'late'),
+      rec('s2', '2026-06-08', 'present'),
+      rec('s1', '2026-07-01', 'absent'),                         // July: not in June
+      rec('s3', '2026-06-08', 'absent', { sectionId: 'sec-7b' }), // another section
+      rec('s1', '2026-06-10', 'absent', { schoolYear: '2025-2026' }),
+    ]))
+  })
+
+  it('finds the section by its name, given the campus name (as Teacher Forms passes it)', () => {
+    expect(getSectionIds('Carcar City Campus', 'Grade 7', 'Tanzanite', SY)).toEqual(['sec-7a'])
+    expect(getSectionIds('Carcar', 'Grade 7', 'Grade 7-A', SY)).toEqual(['sec-7a'])
+    expect(getSectionIds('Carcar', 'Grade 8', 'Tanzanite', SY)).toEqual([])
+  })
+
+  it('June gives June only, for that section and school year', () => {
+    expect(getAttendanceForMonth('Carcar City Campus', 'Grade 7', 'Tanzanite', SY, 'June')).toEqual({
+      s1: { '2026-06-08': 'absent', '2026-06-09': 'late' },
+      s2: { '2026-06-08': 'present' },
+    })
+  })
+
+  it('July gives July', () => {
+    expect(getAttendanceForMonth('Carcar', 'Grade 7', 'Tanzanite', SY, 'July')).toEqual({ s1: { '2026-07-01': 'absent' } })
+  })
+
+  it('still reads older records that carry the grade and section name', () => {
+    localStorage.setItem('almirene_attendance', JSON.stringify([
+      { studentId: 's9', date: '2026-06-15', status: 'absent', campusKey: 'Carcar', gradeLevel: 'Grade 7', section: 'Tanzanite' },
+    ]))
+    expect(getAttendanceForMonth('Carcar', 'Grade 7', 'Tanzanite', SY, 'June')).toEqual({ s9: { '2026-06-15': 'absent' } })
+  })
+
+  it('SF2 totals count the absences and lates', () => {
+    localStorage.setItem('almirene_submissions', JSON.stringify([
+      { id: 's1', status: 'approved', student: { firstName: 'Ana', lastName: 'Reyes', gender: 'Female' },
+        enrollment: { campus: 'Carcar City Campus', gradeLevel: 'Grade 7', section: 'Tanzanite', schoolYear: SY } },
+    ]))
+    const data = buildSF2Data('Carcar City Campus', 'Grade 7', 'Tanzanite', SY, 'June')
+    expect(data.students[0]).toMatchObject({ totalAbsent: 1, totalTardy: 1 })
+  })
+})
