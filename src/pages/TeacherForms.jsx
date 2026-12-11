@@ -27,7 +27,7 @@ import {
   buildSF1Data, buildSF2Data, buildSF5Data, buildSF8Data, buildSF9Data, buildSF10Data,
   exportSF1, exportSF2, exportSF5, exportSF8, exportSF9, exportSF10,
   hasTemplate, getPeriodTypeForSchoolYear, describeForm,
-  getCustomFormsForCampus, customFormStatus, exportCustomForm,
+  getCustomFormsForCampus, customFormStatus, exportCustomForm, replacementFor,
 } from '../utils/teacherFormsBridge'
 import { describeCustomForm } from '../config/customForms'
 
@@ -344,12 +344,15 @@ export default function TeacherForms() {
     const section    = selectedSection
     try {
       let result
-      if (formId === 'sf1')  result = await exportSF1(campusKey, gradeLevel, section, selectedSY)
-      if (formId === 'sf2')  result = await exportSF2(campusKey, gradeLevel, section, selectedSY, selectedMonth)
-      if (formId === 'sf5')  result = await exportSF5(campusKey, gradeLevel, section, selectedSY)
-      if (formId === 'sf8')  result = await exportSF8(campusKey, gradeLevel, section, selectedSY)
-      if (formId === 'sf9')  result = await exportSF9(campusKey, gradeLevel, section, selectedSY)
-      if (formId === 'sf10') result = await exportSF10(campusKey, gradeLevel, section, selectedSY)
+      // The school's own form, when it replaces this built-in one and has a file for this grade
+      const own = FORM_TYPES.some(f => f.id === formId) ? replacementFor(formId, campusKey, gradeLevel) : null
+      if (own) result = await exportCustomForm(own, campusKey, gradeLevel, section, selectedSY, { month: selectedMonth, campusName: userCampus })
+      else if (formId === 'sf1')  result = await exportSF1(campusKey, gradeLevel, section, selectedSY)
+      else if (formId === 'sf2')  result = await exportSF2(campusKey, gradeLevel, section, selectedSY, selectedMonth)
+      else if (formId === 'sf5')  result = await exportSF5(campusKey, gradeLevel, section, selectedSY)
+      else if (formId === 'sf8')  result = await exportSF8(campusKey, gradeLevel, section, selectedSY)
+      else if (formId === 'sf9')  result = await exportSF9(campusKey, gradeLevel, section, selectedSY)
+      else if (formId === 'sf10') result = await exportSF10(campusKey, gradeLevel, section, selectedSY)
       const custom = customForms.find(f => f.id === formId)
       if (custom) result = await exportCustomForm(custom, campusKey, gradeLevel, section, selectedSY, { month: selectedMonth, campusName: userCampus })
       // SF2/SF5 return { count, note } (the note names learners left off the form); the others a count
@@ -471,7 +474,7 @@ export default function TeacherForms() {
         {FORM_TYPES.map(form => {
           const Icon    = ICON_MAP[form.icon] || FileText
           const colors  = COLOR_MAP[form.color] || COLOR_MAP.blue
-          const hasTmpl = hasTemplate(form.templateKey, userCampus)
+          const hasTmpl = hasTemplate(form.templateKey, userCampus, selectedGrade) || !!replacementFor(form.id, userCampus, selectedGrade)
           const isExporting = exporting === form.id
           const isPreviewing = previewing === form.id
 
@@ -499,7 +502,7 @@ export default function TeacherForms() {
                       : 'bg-[var(--color-bg-subtle)] text-[var(--color-text-muted)]'
                   }`}>
                     {hasTmpl ? <CheckCircle className="w-3 h-3" /> : <Upload className="w-3 h-3" />}
-                    {hasTmpl ? 'Template uploaded' : 'Using auto-format'}
+                    {hasTmpl ? "School's own file" : 'Using auto-format'}
                   </span>
                   {!hasTmpl && (
                     <span className="text-[10px] text-[var(--color-text-muted)]">
@@ -555,7 +558,11 @@ export default function TeacherForms() {
           )
         })}
         {customForms.map(form => {
-          const status = customFormStatus(form, userCampus)
+          // A form that replaces a built-in one is exported from that card, not its own
+          if (form.replaces) return null
+          const status = customFormStatus(form, userCampus, selectedGrade)
+          // A form whose files are all for other grade levels is not shown for this grade
+          if (status === 'otherGrades') return null
           const ready = status === 'ready'
           const isExporting = exporting === form.id
           const isPreviewing = previewing === form.id

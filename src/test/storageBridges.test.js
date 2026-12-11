@@ -42,8 +42,8 @@ describe('websiteContentBridge', () => {
 describe('form templates in teacherFormsBridge', () => {
   it('templates and custom form types use their existing keys', () => {
     expect(getFormTemplates()).toEqual([])
-    saveFormTemplates([{ type: 'sf9', fileName: 'a.xlsx' }])
-    expect(JSON.parse(localStorage.getItem('almirene_form_templates'))).toEqual([{ type: 'sf9', fileName: 'a.xlsx' }])
+    saveFormTemplates([{ type: 'my-form', fileName: 'a.xlsx' }])
+    expect(JSON.parse(localStorage.getItem('almirene_form_templates'))).toEqual([{ type: 'my-form', fileName: 'a.xlsx' }])
     saveCustomFormTypes([{ id: 'x', label: 'X' }])
     expect(getCustomFormTypes()).toEqual([{ id: 'x', label: 'X' }])
     expect(JSON.parse(localStorage.getItem('almirene_custom_form_types'))).toEqual([{ id: 'x', label: 'X' }])

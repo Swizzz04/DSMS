@@ -963,6 +963,71 @@ export function getCustomFormsForCampus(campus) {
   return customFormsForCampus(getCustomFormTypes(), campus)
 }
 
+// ── Files uploaded under the old default cards ───────────────────────────────
+// Settings → Form Templates used to list SF2, SF5, SF9, SF10 and the e-Class Record as fixed cards.
+// Now it lists only the forms a school adds. A file uploaded under an old card becomes a custom form
+// of its own (one per campus) that replaces that built-in export, keeping its grade levels and
+// mapping; SF2 and SF5 files with no mapping get the ready-made DepEd one, so nothing changes for
+// teachers.
+const MOVED_FORMS = {
+  sf1:  { label: 'School Form 1 (SF1)',  kind: 'classList',  listLayout: 'all',   needsMonth: false, replaces: 'sf1' },
+  sf2:  { label: 'School Form 2 (SF2)',  kind: 'classList',  listLayout: 'bySex', needsMonth: true,  replaces: 'sf2' },
+  sf5:  { label: 'School Form 5 (SF5)',  kind: 'classList',  listLayout: 'bySex', needsMonth: false, replaces: 'sf5' },
+  sf8:  { label: 'School Form 8 (SF8)',  kind: 'classList',  listLayout: 'all',   needsMonth: false, replaces: 'sf8' },
+  sf9:  { label: 'School Form 9 (SF9)',  kind: 'perLearner', listLayout: 'all',   needsMonth: false, replaces: 'sf9' },
+  sf10: { label: 'School Form 10 (SF10)', kind: 'perLearner', listLayout: 'all',  needsMonth: false, replaces: 'sf10' },
+  'e-class-record': { label: 'e-Class Record', kind: 'classList', listLayout: 'bySex', needsMonth: false, replaces: '' },
+}
+const movedFormId = (type) => (type === 'e-class-record' ? 'school-e-class-record' : `school-form-${type.slice(2)}-${type}`)
+
+/**
+ * Move files saved under the old default cards into custom forms. Returns
+ * { templates, customForms, moved } (moved = how many files changed). Pure (exported for tests).
+ */
+export function moveBuiltInTemplates(templates = [], customForms = []) {
+  const forms = [...customForms]
+  let moved = 0
+  const out = templates.map(t => {
+    const spec = t && MOVED_FORMS[t.type]
+    if (!spec) return t
+    moved++
+    const id = movedFormId(t.type)
+    const campusKey = t.campusKey || ''
+    if (!forms.some(f => f.id === id && (f.campusKey || '') === campusKey)) {
+      forms.push({ id, isDefault: false, ...spec, description: 'Your school\'s own file for this form', department: 'basicEd',
+        ...(campusKey ? { campusKey, campus: t.campus || campusKey } : {}) })
+    }
+    const mapping = t.mapping || DEFAULT_SF_MAPPINGS[t.type]
+    return { ...t, id: templateId(t), type: id, ...(mapping ? { mapping } : {}) }
+  })
+  return { templates: out, customForms: forms, moved }
+}
+
+let movingTemplates = false
+function ensureBuiltInTemplatesMoved() {
+  if (movingTemplates) return
+  movingTemplates = true
+  try {
+    const templates = load(TEMPLATES_KEY)
+    if (!Array.isArray(templates) || !templates.some(t => t && MOVED_FORMS[t.type])) return
+    const forms = load(CUSTOM_FORM_TYPES_KEY)
+    const result = moveBuiltInTemplates(templates, Array.isArray(forms) ? forms : [])
+    localStorage.setItem(CUSTOM_FORM_TYPES_KEY, JSON.stringify(result.customForms))
+    localStorage.setItem(TEMPLATES_KEY, JSON.stringify(result.templates))
+  } catch { /* storage unavailable: nothing moves */ }
+  finally { movingTemplates = false }
+}
+
+/**
+ * The school's own form that takes over a built-in export (SF2 …) for this campus and grade, if it
+ * is ready (file for that grade, fields mapped). null → the built-in sheet is exported.
+ */
+export function replacementFor(builtInId, campus, gradeLevel = '') {
+  return getCustomFormsForCampus(campus)
+    .filter(f => f.replaces === builtInId)
+    .find(f => customFormStatus(f, campus, gradeLevel) === 'ready') || null
+}
+
 /**
  * Can Teacher Forms export this custom form? 'ready' | 'noFile' | 'notMapped' | 'otherGrades'.
  * A mapping saved for other settings (kind or list layout changed later) counts as not mapped.
@@ -1022,6 +1087,7 @@ const CUSTOM_FORM_TYPES_KEY = 'almirene_custom_form_types'
 
 /** Every uploaded template file, each with its id (older uploads get one). */
 export function getFormTemplates() {
+  ensureBuiltInTemplatesMoved()
   const list = load(TEMPLATES_KEY)
   return Array.isArray(list) ? list.filter(Boolean).map(t => (t.id ? t : { ...t, id: templateId(t) })) : []
 }
@@ -1031,6 +1097,7 @@ export function saveFormTemplates(list) {
 }
 
 export function getCustomFormTypes() {
+  ensureBuiltInTemplatesMoved()
   const list = load(CUSTOM_FORM_TYPES_KEY)
   return Array.isArray(list) ? list : []
 }

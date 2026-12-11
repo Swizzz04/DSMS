@@ -171,12 +171,12 @@ describe('picking the file for a grade level', () => {
     expect(templateGradeOverlaps([{ gradeLevels: ['Grade 1'] }, {}])).toEqual({ grades: [], allTwice: false })
   })
   it('older uploads (one file, no id, no grade levels) are for every grade and get a stable id', () => {
-    const old = { type: 'sf2', campusKey: 'Carcar', uploadedAt: '2026-12-01T00:00:00.000Z', fileData: 'data:x;base64,AA' }
+    const old = { type: 'my-form', campusKey: 'Carcar', uploadedAt: '2026-12-01T00:00:00.000Z', fileData: 'data:x;base64,AA' }
     expect(templateGrades(old)).toEqual([])
     expect(templateId(old)).toBe(templateId({ ...old }))
     localStorage.setItem('almirene_form_templates', JSON.stringify([old]))
     expect(getFormTemplates()[0].id).toBe(templateId(old))
-    expect(pickTemplate(getFormTemplates(), 'sf2', 'Carcar', 'Grade 7')).toMatchObject({ type: 'sf2' })
+    expect(pickTemplate(getFormTemplates(), 'my-form', 'Carcar', 'Grade 7')).toMatchObject({ type: 'my-form' })
   })
 })
 
@@ -193,5 +193,83 @@ describe('a custom form only for some grade levels', () => {
     expect(customFormStatus(form, 'Carcar', 'Grade 1')).toBe('otherGrades')
     expect(customFormStatus(form, 'Carcar')).toBe('ready')            // no grade chosen yet
     expect(customFormStatus(form, 'Talisay', 'Grade 10')).toBe('noFile')
+  })
+})
+
+
+// ── No default cards: built-in exports, and a school's own form that replaces one ──
+import { moveBuiltInTemplates, replacementFor, getCustomFormTypes, getCustomFormsForCampus } from '../utils/teacherFormsBridge'
+import { REPLACEABLE_FORMS, RESERVED_FORM_IDS } from '../config/customForms'
+import { DEFAULT_SF_MAPPINGS } from '../config/sfTemplateMappings'
+
+describe('the replaces setting', () => {
+  it('is kept when it names a built-in form, and dropped otherwise', () => {
+    expect(normaliseCustomForm({ replaces: 'sf9' }).replaces).toBe('sf9')
+    expect(normaliseCustomForm({ replaces: 'sf3' }).replaces).toBe('')
+    expect(normaliseCustomForm({}).replaces).toBe('')
+    expect(describeCustomForm({ kind: 'perLearner', replaces: 'sf9' })).toBe('One per learner · Basic Ed · Replaces SF9')
+  })
+  it('offers None and the six built-in exports; their ids are reserved', () => {
+    expect(REPLACEABLE_FORMS.map(r => r.value)).toEqual(['', 'sf1', 'sf2', 'sf5', 'sf8', 'sf9', 'sf10'])
+    expect(RESERVED_FORM_IDS.has('sf2')).toBe(true)
+    expect(RESERVED_FORM_IDS.has('e-class-record')).toBe(true)
+  })
+})
+
+describe('files uploaded under the old default cards move to custom forms', () => {
+  const sf2 = { type: 'sf2', campusKey: 'Carcar', campus: 'Carcar City Campus', uploadedAt: '2026-12-10T01:00:00.000Z', fileName: 'SF2.xlsx', fileData: 'data:x;base64,AA' }
+  const sf5 = { type: 'sf5', campusKey: 'Carcar', campus: 'Carcar City Campus', uploadedAt: '2026-12-10T02:00:00.000Z', fileName: 'SF5.xlsx', fileData: 'data:x;base64,AA',
+                gradeLevels: ['Grade 7'], mapping: { cells: { schoolName: 'B2' }, lists: [{ key: 'male', startRow: 5, endRow: 9, columns: { name: 'B' } }, { key: 'female', startRow: 11, endRow: 15, columns: { name: 'B' } }] } }
+  const mine = { id: 't9', type: 'my-form', fileData: 'data:x;base64,AA' }
+
+  it('one form per old card and campus, replacing that built-in; files keep their grades and mapping', () => {
+    const { templates, customForms, moved } = moveBuiltInTemplates([sf2, sf5, mine], [{ id: 'my-form', label: 'Mine' }])
+    expect(moved).toBe(2)
+    expect(customForms.map(f => [f.id, f.replaces, f.campusKey || ''])).toEqual([
+      ['my-form', undefined, ''], ['school-form-2-sf2', 'sf2', 'Carcar'], ['school-form-5-sf5', 'sf5', 'Carcar'],
+    ])
+    expect(customForms[1]).toMatchObject({ label: 'School Form 2 (SF2)', kind: 'classList', listLayout: 'bySex', needsMonth: true })
+    expect(templates[0]).toMatchObject({ type: 'school-form-2-sf2', fileName: 'SF2.xlsx', mapping: DEFAULT_SF_MAPPINGS.sf2 })   // ready-made
+    expect(templates[1]).toMatchObject({ type: 'school-form-5-sf5', gradeLevels: ['Grade 7'], mapping: sf5.mapping })   // its own
+    expect(templates[2]).toBe(mine)
+  })
+
+  it('the moved forms are ready, so the SF2 card keeps exporting the school\'s file', () => {
+    const { templates, customForms } = moveBuiltInTemplates([sf2, sf5], [])
+    for (const f of customForms) expect(mappingMatchesForm(templates.find(t => t.type === f.id).mapping, f)).toBe(true)
+  })
+
+  it('runs once, on first read, and never twice', () => {
+    localStorage.setItem('almirene_form_templates', JSON.stringify([sf2]))
+    localStorage.setItem('almirene_custom_form_types', JSON.stringify([]))
+    expect(getCustomFormTypes().map(f => f.id)).toEqual(['school-form-2-sf2'])
+    expect(getFormTemplates()[0].type).toBe('school-form-2-sf2')
+    expect(getCustomFormTypes().length).toBe(1)
+    expect(moveBuiltInTemplates(getFormTemplates(), getCustomFormTypes()).moved).toBe(0)
+  })
+})
+
+describe('a form that replaces a built-in export', () => {
+  const form = { id: 'our-sf9', label: 'Our SF9', kind: 'perLearner', replaces: 'sf9', campusKey: 'Carcar' }
+  beforeEach(() => {
+    localStorage.setItem('almirene_custom_form_types', JSON.stringify([form]))
+    localStorage.setItem('almirene_form_templates', JSON.stringify([{
+      id: 'f1', type: 'our-sf9', campusKey: 'Carcar', gradeLevels: ['Grade 7', 'Grade 8'], fileData: 'data:x;base64,AA',
+      mapping: { perLearner: true, cells: { name: 'B2' }, lists: [] },
+    }]))
+  })
+  it('takes over the SF9 card for the grades it has a file for; the built-in sheet for the rest', () => {
+    expect(replacementFor('sf9', 'Carcar', 'Grade 7')?.id).toBe('our-sf9')
+    expect(replacementFor('sf9', 'Carcar', 'Grade 9')).toBeNull()
+    expect(replacementFor('sf2', 'Carcar', 'Grade 7')).toBeNull()
+    expect(replacementFor('sf9', 'Talisay', 'Grade 7')).toBeNull()
+  })
+  it('is not used until its fields are mapped', () => {
+    const t = JSON.parse(localStorage.getItem('almirene_form_templates'))
+    localStorage.setItem('almirene_form_templates', JSON.stringify([{ ...t[0], mapping: undefined }]))
+    expect(replacementFor('sf9', 'Carcar', 'Grade 7')).toBeNull()
+  })
+  it('keeps its replaces setting when read for Teacher Forms', () => {
+    expect(getCustomFormsForCampus('Carcar')[0].replaces).toBe('sf9')
   })
 })
