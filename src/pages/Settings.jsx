@@ -27,7 +27,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { loadCampusCfg, saveCampusCfg } from '../utils/campusConfigBridge'
 // Imported under another name: this page has its own saveWebsiteContent (the Save button handler)
 import { getWebsiteContent, saveWebsiteContent as storeWebsiteContent } from '../utils/websiteContentBridge'
-import { getFormTemplates, saveFormTemplates, getCustomFormTypes, saveCustomFormTypes } from '../utils/teacherFormsBridge'
+import { getFormTemplates, saveFormTemplates, getCustomFormTypes, saveCustomFormTypes, templateGrades, templateGradeOverlaps } from '../utils/teacherFormsBridge'
 import { templateFileProblem, SF_TEMPLATE_EXTENSION } from '../utils/sfTemplateFill'
 import { SF_TEMPLATE_FILLABLE } from '../config/sfTemplateMappings'
 import SfTemplateMapper from '../components/settings/SfTemplateMapper'
@@ -1229,10 +1229,27 @@ export default function Settings() {
   const isSharedRow = (r) => !r.campusKey && !!tplCampus
   const visibleCustomTypes = customFormTypes.filter(t => !tplCampus || ownsRow(t) || isSharedRow(t))
   const TEMPLATE_TYPES = [...DEFAULT_TEMPLATE_TYPES, ...visibleCustomTypes]
-  // The template a campus sees for a type: its own, else the shared one
-  const findTemplate = (type) =>
-    formTemplates.find(t => t.type === type && ownsRow(t)) ||
-    (tplCampus ? formTemplates.find(t => t.type === type && !t.campusKey) : null) || null
+  // The files a campus sees for a form: its own; with none of its own, the shared ones (read-only).
+  // A form can have several files, each for some grade levels (SF9 has a version per grade group).
+  const templatesOf = (type) => {
+    const own = formTemplates.filter(t => t.type === type && ownsRow(t))
+    return own.length || !tplCampus ? own : formTemplates.filter(t => t.type === type && !t.campusKey)
+  }
+  const newTemplateId = () => `tpl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+  // Grade levels editor: null = closed; { id, grades }
+  const [gradesFor, setGradesFor] = useState(null)
+  const templateGradeGroups = (settingsCampusKey ? getCampusBasicEdGroups(settingsCampusKey) : basicEdGroups) || []
+  // 'Grade 4, Grade 5' — or a group's name when every grade of it is chosen ('Junior High School')
+  const gradeSummary = (grades) => {
+    if (!grades.length) return 'All grade levels'
+    const parts = []
+    const left = new Set(grades)
+    for (const g of templateGradeGroups) {
+      const opts = g.options || []
+      if (opts.length && opts.every(o => left.has(o))) { parts.push(g.label); opts.forEach(o => left.delete(o)) }
+    }
+    return [...parts, ...grades.filter(g => left.has(g))].join(', ')
+  }
 
   // Add a custom form, or save the settings of one (formDraft.id set). Basic Ed only for now.
   const saveCustomFormType = () => {
@@ -1270,37 +1287,53 @@ export default function Settings() {
     addToast('Form type removed', 'success')
   }
 
-  const handleTemplateUpload = (templateType, file) => {
+  // Upload a file for a form. `replaceId` = one of this campus's files to replace: it keeps its grade
+  // levels, and its mapping starts again (a new file can be laid out differently). Without it the file
+  // is added next to the form's other files, for every grade level until the Tech Admin narrows it.
+  const handleTemplateUpload = (templateType, file, replaceId = null) => {
     if (!file) return
     // Templates are filled with ExcelJS, which reads .xlsx only (an old .xls file is one Save As away)
     const problem = templateFileProblem(file)
     if (problem) { addToast(problem, 'error'); return }
     const reader = new FileReader()
     reader.onload = (e) => {
-      const base64 = e.target.result
-      // Replaces only this campus's own template; a shared one stays for the other campuses
-      const updated = formTemplates.filter(t => !(t.type === templateType && ownsRow(t)))
-      updated.push({
-        type: templateType,
-        ...(tplCampus ? { campusKey: tplCampus, campus: settingsCampusName } : {}),
+      const upload = {
         fileName: file.name,
         fileSize: file.size,
         mimeType: file.type,
-        fileData: base64,
+        fileData: e.target.result,
         uploadedAt: new Date().toISOString(),
         uploadedBy: user?.name || 'Admin',
-      })
-      setFormTemplates(updated)
-      saveFormTemplates(updated)
-      addToast(`Template uploaded: ${file.name}`, 'success')
+      }
+      const old = replaceId ? formTemplates.find(t => t.id === replaceId && ownsRow(t)) : null
+      // A shared file stays for the other campuses: this campus gets its own copy
+      const updated = old
+        ? formTemplates.map(t => t === old ? { id: old.id, type: old.type, ...(tplCampus ? { campusKey: tplCampus, campus: settingsCampusName } : {}), gradeLevels: templateGrades(old), ...upload } : t)
+        : [...formTemplates, { id: newTemplateId(), type: templateType, ...(tplCampus ? { campusKey: tplCampus, campus: settingsCampusName } : {}), gradeLevels: [], ...upload }]
+      try {
+        saveFormTemplates(updated)
+        setFormTemplates(updated)
+        addToast(`Template uploaded: ${file.name}`, 'success')
+      } catch {
+        addToast('The file could not be saved: browser storage is full.', 'error')
+      }
     }
     reader.readAsDataURL(file)
   }
 
+  // Which grade levels one file is for ([] = every grade level)
+  const saveTemplateGrades = (id, grades) => {
+    const updated = formTemplates.map(t => (t.id === id && ownsRow(t)) ? { ...t, gradeLevels: grades } : t)
+    saveFormTemplates(updated)
+    setFormTemplates(updated)
+    setGradesFor(null)
+    addToast(grades.length ? `This file is now used for ${gradeSummary(grades)}.` : 'This file is now used for every grade level.', 'success')
+  }
+
   // Map fields (SF2/SF5): where each value goes on this campus's uploaded template
-  const [mapperFor, setMapperFor] = useState(null)        // template type being mapped
-  const saveTemplateMapping = (templateType, mapping) => {
-    const updated = formTemplates.map(t => (t.type === templateType && ownsRow(t)) ? { ...t, mapping, mappedAt: new Date().toISOString(), mappedBy: user?.name || 'Admin' } : t)
+  const [mapperFor, setMapperFor] = useState(null)        // id of the template file being mapped
+  const saveTemplateMapping = (id, mapping) => {
+    const updated = formTemplates.map(t => (t.id === id && ownsRow(t)) ? { ...t, mapping, mappedAt: new Date().toISOString(), mappedBy: user?.name || 'Admin' } : t)
     try {
       saveFormTemplates(updated)
       setFormTemplates(updated)
@@ -1311,8 +1344,8 @@ export default function Settings() {
     }
   }
 
-  const removeTemplate = (templateType) => {
-    const updated = formTemplates.filter(t => !(t.type === templateType && ownsRow(t)))
+  const removeTemplate = (id) => {
+    const updated = formTemplates.filter(t => !(t.id === id && ownsRow(t)))
     setFormTemplates(updated)
     saveFormTemplates(updated)
     addToast('Template removed', 'success')
@@ -3357,16 +3390,16 @@ export default function Settings() {
 
             <div className="flex items-center gap-2 p-3 bg-[var(--color-info-light)] border border-[var(--color-info-border)] rounded-xl text-xs text-[var(--color-info-text)]">
               <Info className="w-4 h-4 flex-shrink-0" />
-              Templates are stored locally for now. When the backend is connected, they will be stored on the server and used automatically for all exports. Right now an uploaded template is filled in for SF2, SF5 and your custom forms (click Map fields to place each value); the other School Forms still export in the automatic format. A custom form appears in Teacher Forms once its file is uploaded and its fields are mapped.
+              Templates are stored locally for now. When the backend is connected, they will be stored on the server and used automatically for all exports. Right now an uploaded template is filled in for SF2, SF5 and your custom forms (click Map fields to place each value); the other School Forms still export in the automatic format. A custom form appears in Teacher Forms once its file is uploaded and its fields are mapped. A form can have several files, for example one SF9 per group of grade levels: set each file's Grade levels and Teacher Forms picks the right one for the section.
             </div>
 
             <div className="grid grid-cols-1 gap-4">
               {TEMPLATE_TYPES.map(tmpl => {
-                const existing = findTemplate(tmpl.id)
-                const existingShared = !!existing && isSharedRow(existing)
+                const rows = templatesOf(tmpl.id)
+                const sharedOnly = rows.length > 0 && rows.every(isSharedRow)
                 const isCustom = !tmpl.isDefault
                 const canMap = SF_TEMPLATE_FILLABLE.includes(tmpl.id) || isCustom
-                const customMapped = isCustom && !!existing && mappingMatchesForm(existing.mapping, tmpl)
+                const overlap = templateGradeOverlaps(rows.filter(r => !isSharedRow(r)))
                 return (
                   <div key={tmpl.id} className="card p-5">
                     <div className="flex items-start gap-4">
@@ -3377,45 +3410,72 @@ export default function Settings() {
                         <div className="flex items-center gap-2">
                           <h3 className="text-sm font-bold text-[var(--color-text-primary)]">{tmpl.label}</h3>
                           {tmpl.isDefault && <span className="px-1.5 py-0.5 text-[8px] font-semibold rounded-full bg-[var(--color-bg-subtle)] text-[var(--color-text-muted)] uppercase tracking-wider">Default</span>}
-                          {existingShared && <span className="px-1.5 py-0.5 text-[8px] font-semibold rounded-full bg-[var(--color-bg-subtle)] text-[var(--color-text-muted)] uppercase tracking-wider">Shared template</span>}
+                          {sharedOnly && <span className="px-1.5 py-0.5 text-[8px] font-semibold rounded-full bg-[var(--color-bg-subtle)] text-[var(--color-text-muted)] uppercase tracking-wider">Shared template</span>}
                           {!tmpl.isDefault && <span className="px-1.5 py-0.5 text-[8px] font-semibold rounded-full bg-[var(--color-info-light)] text-[var(--color-info-text)] uppercase tracking-wider">Custom</span>}
                         </div>
                         <p className="text-xs text-[var(--color-text-muted)] mt-0.5">{tmpl.description}</p>
                         {isCustom && <p className="text-[10px] text-[var(--color-text-muted)] mt-0.5">{describeCustomForm(tmpl)}</p>}
 
-                        {existing ? (
-                          <div className="mt-3 flex items-center gap-3 p-3 bg-[var(--color-success-light)] border border-[var(--color-success-border)] rounded-lg">
-                            <FileText className="w-4 h-4 text-[var(--color-success-text)] flex-shrink-0" />
-                            <div className="flex-1 min-w-0">
-                              <p className="text-xs font-medium text-[var(--color-success-text)] truncate">{existing.fileName}</p>
-                              <p className="text-[10px] text-[var(--color-success-text)] opacity-70">
-                                {(existing.fileSize / 1024).toFixed(1)} KB · Uploaded {new Date(existing.uploadedAt).toLocaleDateString()} by {existing.uploadedBy}
-                                {SF_TEMPLATE_FILLABLE.includes(tmpl.id) && <> · {existing.mapping ? 'Custom mapping' : 'Ready-made DepEd mapping'}</>}
-                                {isCustom && <> · {customMapped ? 'Mapped, ready in Teacher Forms' : 'Not mapped yet: teachers cannot export it until you map its fields'}</>}
-                              </p>
+                        {rows.map(existing => {
+                          const existingShared = isSharedRow(existing)
+                          const customMapped = isCustom && mappingMatchesForm(existing.mapping, tmpl)
+                          const grades = templateGrades(existing)
+                          return (
+                            <div key={existing.id} className="mt-3 flex flex-col sm:flex-row sm:items-center gap-3 p-3 bg-[var(--color-success-light)] border border-[var(--color-success-border)] rounded-lg">
+                              <div className="flex items-start gap-3 flex-1 min-w-0">
+                                <FileText className="w-4 h-4 mt-0.5 text-[var(--color-success-text)] flex-shrink-0" />
+                                <div className="flex-1 min-w-0">
+                                  <p className="text-xs font-medium text-[var(--color-success-text)] truncate">{existing.fileName}</p>
+                                  <p className="text-[10px] font-semibold text-[var(--color-success-text)]">For: {gradeSummary(grades)}</p>
+                                  <p className="text-[10px] text-[var(--color-success-text)] opacity-70">
+                                    {(existing.fileSize / 1024).toFixed(1)} KB · Uploaded {new Date(existing.uploadedAt).toLocaleDateString()} by {existing.uploadedBy}
+                                    {SF_TEMPLATE_FILLABLE.includes(tmpl.id) && <> · {existing.mapping ? 'Custom mapping' : 'Ready-made DepEd mapping'}</>}
+                                    {isCustom && <> · {customMapped ? 'Mapped, ready in Teacher Forms' : 'Not mapped yet: teachers cannot export it until you map its fields'}</>}
+                                  </p>
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap gap-1.5">
+                                {!existingShared && (
+                                  <button type="button" onClick={() => setGradesFor({ id: existing.id, grades })}
+                                    className="px-2.5 py-1 text-[10px] font-medium rounded-lg bg-[var(--color-bg-subtle)] hover:bg-[var(--color-bg-muted)] transition text-[var(--color-text-secondary)]">
+                                    Grade levels
+                                  </button>
+                                )}
+                                {canMap && !existingShared && (
+                                  <button type="button" onClick={() => setMapperFor(existing.id)} className="px-2.5 py-1 text-[10px] font-semibold rounded-lg bg-[var(--color-action)] text-[var(--color-action-contrast)] hover:bg-[var(--color-action-hover)] transition">
+                                    Map fields
+                                  </button>
+                                )}
+                                <label className="px-2.5 py-1 text-[10px] font-medium rounded-lg bg-[var(--color-bg-subtle)] hover:bg-[var(--color-bg-muted)] transition text-[var(--color-text-secondary)] cursor-pointer">
+                                  Replace
+                                  <input type="file" accept={SF_TEMPLATE_EXTENSION} className="hidden" onChange={e => { handleTemplateUpload(tmpl.id, e.target.files?.[0], existingShared ? null : existing.id); e.target.value = '' }} />
+                                </label>
+                                {!existingShared && (
+                                  <button onClick={() => removeTemplate(existing.id)} className="px-2.5 py-1 text-[10px] font-medium rounded-lg text-[var(--color-error-text)] hover:bg-[var(--color-error-light)] transition">
+                                    Remove
+                                  </button>
+                                )}
+                              </div>
                             </div>
-                            <div className="flex gap-1.5">
-                              {canMap && !existingShared && (
-                                <button type="button" onClick={() => setMapperFor(tmpl.id)} className="px-2.5 py-1 text-[10px] font-semibold rounded-lg bg-[var(--color-action)] text-[var(--color-action-contrast)] hover:bg-[var(--color-action-hover)] transition">
-                                  Map fields
-                                </button>
-                              )}
-                              <label className="px-2.5 py-1 text-[10px] font-medium rounded-lg bg-[var(--color-bg-subtle)] hover:bg-[var(--color-bg-muted)] transition text-[var(--color-text-secondary)] cursor-pointer">
-                                Replace
-                                <input type="file" accept={SF_TEMPLATE_EXTENSION} className="hidden" onChange={e => { handleTemplateUpload(tmpl.id, e.target.files?.[0]); e.target.value = '' }} />
-                              </label>
-                              {!existingShared && (
-                                <button onClick={() => removeTemplate(tmpl.id)} className="px-2.5 py-1 text-[10px] font-medium rounded-lg text-[var(--color-error-text)] hover:bg-[var(--color-error-light)] transition">
-                                  Remove
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        ) : (
+                          )
+                        })}
+
+                        {(overlap.grades.length > 0 || overlap.allTwice) && (
+                          <p className="mt-2 flex items-start gap-1.5 text-[11px] text-[var(--color-warning-text)]" role="alert">
+                            <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                            {overlap.allTwice
+                              ? 'More than one file is set for every grade level. Only the first is used: set the grade levels of each file.'
+                              : `More than one file is set for ${overlap.grades.join(', ')}. Only the first is used for ${overlap.grades.length === 1 ? 'that grade' : 'those grades'}.`}
+                          </p>
+                        )}
+
+                        {!sharedOnly && (
                           <div className="mt-3">
                             <label className="flex items-center justify-center gap-2 px-4 py-3 border-2 border-dashed border-[var(--color-border)] rounded-xl hover:border-primary/40 hover:bg-primary/5 transition cursor-pointer">
                               <Upload className="w-4 h-4 text-[var(--color-text-muted)]" />
-                              <span className="text-xs font-medium text-[var(--color-text-secondary)]">Upload Excel Template (.xlsx)</span>
+                              <span className="text-xs font-medium text-[var(--color-text-secondary)]">
+                                {rows.length ? 'Add another file (for other grade levels)' : 'Upload Excel Template (.xlsx)'}
+                              </span>
                               <input type="file" accept={SF_TEMPLATE_EXTENSION} className="hidden" onChange={e => { handleTemplateUpload(tmpl.id, e.target.files?.[0]); e.target.value = '' }} />
                             </label>
                           </div>
@@ -3449,16 +3509,71 @@ export default function Settings() {
               </div>
             </div>
 
-            {mapperFor && (
-              <SfTemplateMapper
-                open
-                formId={mapperFor}
-                formLabel={TEMPLATE_TYPES.find(t => t.id === mapperFor)?.label || mapperFor.toUpperCase()}
-                template={findTemplate(mapperFor)}
-                fields={(() => { const c = TEMPLATE_TYPES.find(t => t.id === mapperFor && !t.isDefault); return c ? customMappingFields(c) : undefined })()}
-                onSave={(mapping) => saveTemplateMapping(mapperFor, mapping)}
-                onClose={() => setMapperFor(null)}
-              />
+            {mapperFor && (() => {
+              const file = formTemplates.find(t => t.id === mapperFor)
+              if (!file) return null
+              const form = TEMPLATE_TYPES.find(t => t.id === file.type)
+              const grades = templateGrades(file)
+              return (
+                <SfTemplateMapper
+                  open
+                  formId={file.type}
+                  formLabel={`${form?.label || file.type.toUpperCase()}${grades.length ? ` (${gradeSummary(grades)})` : ''}`}
+                  template={file}
+                  fields={form && !form.isDefault ? customMappingFields(form) : undefined}
+                  onSave={(mapping) => saveTemplateMapping(file.id, mapping)}
+                  onClose={() => setMapperFor(null)}
+                />
+              )
+            })()}
+
+            {/* Which grade levels one file is for */}
+            {gradesFor && (
+              <ModalPortal onClose={() => setGradesFor(null)}><div className="modal-backdrop"><div className="modal-panel" style={{ maxWidth: '34rem' }} role="dialog" aria-modal="true" aria-label="Grade levels for this file">
+                <div className="flex items-center justify-between p-4 border-b border-[var(--color-border)]">
+                  <div>
+                    <h3 className="text-sm font-bold text-[var(--color-text-primary)]">Grade levels for this file</h3>
+                    <p className="text-[11px] text-[var(--color-text-muted)]">{formTemplates.find(t => t.id === gradesFor.id)?.fileName}</p>
+                  </div>
+                  <button onClick={() => setGradesFor(null)} aria-label="Close" className="p-1.5 rounded-lg hover:bg-[var(--color-bg-subtle)] transition"><X className="w-4 h-4 text-[var(--color-text-muted)]" /></button>
+                </div>
+                <div className="p-4 space-y-4 max-h-[60vh] overflow-y-auto">
+                  <label className="flex items-center gap-2 text-sm text-[var(--color-text-primary)] cursor-pointer">
+                    <input type="checkbox" className="w-4 h-4 accent-[var(--color-action)]" checked={gradesFor.grades.length === 0}
+                      onChange={() => setGradesFor(g => ({ ...g, grades: [] }))} />
+                    <span className="font-medium">All grade levels</span>
+                  </label>
+                  {templateGradeGroups.map(group => {
+                    const opts = group.options || []
+                    const allOn = opts.length > 0 && opts.every(o => gradesFor.grades.includes(o))
+                    return (
+                      <fieldset key={group.label}>
+                        <legend className="w-full flex items-center justify-between">
+                          <span className="form-label mb-1">{group.label}</span>
+                          <button type="button" className="text-[10px] font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
+                            onClick={() => setGradesFor(g => ({ ...g, grades: allOn ? g.grades.filter(x => !opts.includes(x)) : [...new Set([...g.grades, ...opts])] }))}>
+                            {allOn ? 'Clear' : 'Select all'}
+                          </button>
+                        </legend>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                          {opts.map(o => (
+                            <label key={o} className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] cursor-pointer">
+                              <input type="checkbox" className="w-4 h-4 accent-[var(--color-action)]" checked={gradesFor.grades.includes(o)}
+                                onChange={() => setGradesFor(g => ({ ...g, grades: g.grades.includes(o) ? g.grades.filter(x => x !== o) : [...g.grades, o] }))} />
+                              {o}
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                    )
+                  })}
+                  <p className="text-[11px] text-[var(--color-text-muted)]">Teacher Forms uses this file only for the grade levels ticked here. With none ticked, it is used for every grade level that has no file of its own.</p>
+                </div>
+                <div className="flex justify-end gap-2 p-3 border-t border-[var(--color-border)]">
+                  <button type="button" onClick={() => setGradesFor(null)} className="btn-cancel sm:flex-none">Cancel</button>
+                  <button type="button" onClick={() => saveTemplateGrades(gradesFor.id, templateGradeGroups.flatMap(g => g.options || []).filter(o => gradesFor.grades.includes(o)))} className="btn-action sm:flex-none">Save</button>
+                </div>
+              </div></div></ModalPortal>
             )}
 
             {/* Add / edit custom form */}

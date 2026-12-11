@@ -331,8 +331,20 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
             <div className="lg:w-80 shrink-0 border-b lg:border-b-0 lg:border-r border-[var(--color-border)] overflow-y-auto p-3 space-y-4 max-h-[38vh] lg:max-h-none">
               {sheets.length > 1 && (
                 <div>
-                  <p className="form-label mb-1">Sheet</p>
+                  <p className="form-label mb-1">Sheet to fill</p>
                   <GroupedSelect hideAll value={sheet?.name} onChange={v => set(m => { m.sheet = v })} options={sheets.map(n => ({ value: n, label: n }))} />
+                  {!perLearner && (
+                    <label className="mt-2 flex items-start gap-2 px-1 text-xs text-[var(--color-text-secondary)] cursor-pointer">
+                      <input type="checkbox" className="mt-0.5 w-4 h-4 accent-[var(--color-action)]" checked={!!mapping.keepOtherSheets}
+                        onChange={e => set(m => { if (e.target.checked) m.keepOtherSheets = true; else delete m.keepOtherSheets })} />
+                      <span>Keep the other sheets in the exported file</span>
+                    </label>
+                  )}
+                  <p className="mt-1 px-1 text-[10px] text-[var(--color-text-muted)] leading-snug">
+                    {perLearner || !mapping.keepOtherSheets
+                      ? 'Only this sheet is exported. Values it pulled from the other sheets are left empty: place a field over any you want filled.'
+                      : 'The whole workbook is exported; only this sheet is filled.'}
+                  </p>
                 </div>
               )}
               <section>

@@ -769,14 +769,56 @@ async function exportFromTemplate(formId, tmpl, context, fileName) {
 // ─────────────────────────────────────────────────────────────────
 // EXPORTS
 // ─────────────────────────────────────────────────────────────────
-// A campus uses the template it uploaded itself; a template saved with no campus is shared by every campus.
-function getFormTemplate(formType, campusKey) {
-  const templates = load(TEMPLATES_KEY) || []
-  const ofType = templates.filter(t => t.type === formType)
-  // Callers pass the campus key or the campus name, so a template saved with either matches
-  return ofType.find(t => campusKey && (t.campusKey === campusKey || t.campus === campusKey))
-      || ofType.find(t => !t.campusKey && !t.campus)
-      || null
+// ── Template files ───────────────────────────────────────────────
+// A form can have several files, each for some grade levels (DepEd's SF9 has a Kinder, a Grade 1,
+// a Grades 4–10 and an SHS version …). Saved in almirene_form_templates as
+//   { id, type, campusKey?, campus?, gradeLevels: ['Grade 4', …] | [] (= every grade),
+//     fileName, fileSize, fileData, mapping?, uploadedAt, uploadedBy }
+// A campus's own files come first; a file saved with no campus is shared by every campus.
+
+/** The grade levels a template file is for; [] means every grade level. */
+export function templateGrades(t) {
+  return Array.isArray(t?.gradeLevels) ? t.gradeLevels.filter(Boolean) : []
+}
+
+/** A template's id; older uploads saved without one get a stable id from what they have. */
+export function templateId(t) {
+  return t?.id || `tpl_${t?.type || 'form'}_${t?.campusKey || 'shared'}_${t?.uploadedAt || '0'}`
+}
+
+/**
+ * The file to use for a form, a campus and a grade. Exact grade match (===) first, then a file for
+ * every grade; the campus's own files before shared ones. With no grade given, a file for every grade,
+ * else the first file. null when none fits. Pure (exported for tests).
+ */
+export function pickTemplate(templates, type, campus, gradeLevel = '') {
+  const ofType = (templates || []).filter(t => t?.type === type)
+  const own    = ofType.filter(t => campus && (t.campusKey === campus || t.campus === campus))
+  const shared = ofType.filter(t => !t.campusKey && !t.campus)
+  const fits = (rows) => (gradeLevel
+    ? rows.find(t => templateGrades(t).includes(gradeLevel)) || rows.find(t => !templateGrades(t).length)
+    : rows.find(t => !templateGrades(t).length) || rows[0]) || null
+  return fits(own) || fits(shared)
+}
+
+/**
+ * Grade levels claimed by more than one file of the same form, and whether more than one file is
+ * for every grade. Settings shows these as a warning. Pure (exported for tests).
+ */
+export function templateGradeOverlaps(rows = []) {
+  const count = new Map()
+  let allGrades = 0
+  for (const t of rows) {
+    const g = templateGrades(t)
+    if (!g.length) allGrades++
+    for (const grade of new Set(g)) count.set(grade, (count.get(grade) || 0) + 1)
+  }
+  return { grades: [...count].filter(([, n]) => n > 1).map(([g]) => g), allTwice: allGrades > 1 }
+}
+
+// Callers pass the campus key or the campus name, so a template saved with either matches
+function getFormTemplate(formType, campusKey, gradeLevel = '') {
+  return pickTemplate(getFormTemplates(), formType, campusKey, gradeLevel)
 }
 
 
@@ -786,9 +828,9 @@ const TEMPLATE_FILLABLE = new Set(SF_TEMPLATE_FILLABLE)
 
 // The campus's template for a form, or null. Settings saves the uploaded file as `fileData`;
 // older uploads used `data`, so both are read.
-function getUsableTemplate(formType, campusKey) {
+function getUsableTemplate(formType, campusKey, gradeLevel = '') {
   if (!TEMPLATE_FILLABLE.has(formType)) return null
-  const tmpl = getFormTemplate(formType, campusKey)
+  const tmpl = getFormTemplate(formType, campusKey, gradeLevel)
   const fileData = tmpl?.fileData || tmpl?.data
   return fileData && String(fileData).includes('base64,') ? { ...tmpl, fileData } : null
 }
@@ -868,7 +910,7 @@ export async function exportSF1(campusKey, gradeLevel, section, schoolYear) {
 export async function exportSF2(campusKey, gradeLevel, section, schoolYear, monthName) {
   const data = buildSF2Data(campusKey, gradeLevel, section, schoolYear, monthName)
   const fileName = `SF2_${(gradeLevel||'').replace(/\W/g,'_')}_${(section||'').replace(/\W/g,'_')}_${monthName}_${schoolYear}.xlsx`
-  const tmpl = getUsableTemplate('sf2', campusKey)
+  const tmpl = getUsableTemplate('sf2', campusKey, gradeLevel)
   if (tmpl) return { count: data.students.length, note: await exportFromTemplate('sf2', tmpl, buildFormContext(campusKey, gradeLevel, section, schoolYear, { month: monthName }), fileName) }
   const XLSX = (await import('xlsx')).default || (await import('xlsx'))
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, buildSF2Sheet(data), 'SF2')
@@ -879,7 +921,7 @@ export async function exportSF2(campusKey, gradeLevel, section, schoolYear, mont
 export async function exportSF5(campusKey, gradeLevel, section, schoolYear) {
   const data = buildSF5Data(campusKey, gradeLevel, section, schoolYear)
   const fileName = `SF5_${(gradeLevel||'').replace(/\W/g,'_')}_${(section||'').replace(/\W/g,'_')}_${schoolYear}.xlsx`
-  const tmpl = getUsableTemplate('sf5', campusKey)
+  const tmpl = getUsableTemplate('sf5', campusKey, gradeLevel)
   if (tmpl) return { count: data.students.length, note: await exportFromTemplate('sf5', tmpl, buildFormContext(campusKey, gradeLevel, section, schoolYear), fileName) }
   const XLSX = (await import('xlsx')).default || (await import('xlsx'))
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, buildSF5Sheet(data), 'SF5')
@@ -922,11 +964,13 @@ export function getCustomFormsForCampus(campus) {
 }
 
 /**
- * Can Teacher Forms export this custom form? 'ready' | 'noFile' | 'notMapped'.
+ * Can Teacher Forms export this custom form? 'ready' | 'noFile' | 'notMapped' | 'otherGrades'.
  * A mapping saved for other settings (kind or list layout changed later) counts as not mapped.
+ * 'otherGrades': the form has files, but none for `gradeLevel` (Teacher Forms hides it for that grade).
  */
-export function customFormStatus(form, campus) {
-  const tmpl = getFormTemplate(form.id, campus)
+export function customFormStatus(form, campus, gradeLevel = '') {
+  const tmpl = getFormTemplate(form.id, campus, gradeLevel)
+  if (!tmpl && gradeLevel && getFormTemplate(form.id, campus)) return 'otherGrades'
   const fileData = tmpl?.fileData || tmpl?.data
   if (!fileData || !String(fileData).includes('base64,')) return 'noFile'
   return mappingMatchesForm(tmpl.mapping, form) ? 'ready' : 'notMapped'
@@ -946,8 +990,10 @@ export function perLearnerSheets(context) {
 /** Fill and download a custom form for one section. Returns { count, note }. */
 export async function exportCustomForm(form, campus, gradeLevel, section, schoolYear, { month = '', campusName = '' } = {}) {
   const f = normaliseCustomForm(form)
-  if (customFormStatus(f, campus) !== 'ready') throw new Error(`${f.label} is not ready: upload its file and map its fields in Settings → Form Templates.`)
-  const tmpl = getFormTemplate(f.id, campus)
+  const status = customFormStatus(f, campus, gradeLevel)
+  if (status === 'otherGrades') throw new Error(`${f.label} has no file for ${gradeLevel}. Its files are for other grade levels (Settings → Form Templates).`)
+  if (status !== 'ready') throw new Error(`${f.label} is not ready: upload its file and map its fields in Settings → Form Templates.`)
+  const tmpl = getFormTemplate(f.id, campus, gradeLevel)
   const fileData = tmpl.fileData || tmpl.data
   const context = buildFormContext(campus, gradeLevel, section, schoolYear, { month: f.needsMonth ? month : '', campusName })
   const safe = (v) => String(v || '').replace(/\W+/g, '_')
@@ -963,8 +1009,8 @@ export async function exportCustomForm(form, campus, gradeLevel, section, school
   return { count: context.learners.length, note }
 }
 
-export function hasTemplate(formId, campusKey) {
-  return !!getUsableTemplate(formId, campusKey)
+export function hasTemplate(formId, campusKey, gradeLevel = '') {
+  return !!getUsableTemplate(formId, campusKey, gradeLevel)
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -974,9 +1020,10 @@ export function hasTemplate(formId, campusKey) {
 // ─────────────────────────────────────────────────────────────────
 const CUSTOM_FORM_TYPES_KEY = 'almirene_custom_form_types'
 
+/** Every uploaded template file, each with its id (older uploads get one). */
 export function getFormTemplates() {
   const list = load(TEMPLATES_KEY)
-  return Array.isArray(list) ? list : []
+  return Array.isArray(list) ? list.filter(Boolean).map(t => (t.id ? t : { ...t, id: templateId(t) })) : []
 }
 
 export function saveFormTemplates(list) {
