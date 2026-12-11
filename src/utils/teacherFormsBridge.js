@@ -4,9 +4,10 @@
  */
 
 import { GRADING_PERIODS } from '../engines/gradingEngine'
+import { normaliseStatus } from '../engines/attendanceEngine'
 import { readCampusSchoolYears, getCurrentSchoolYear, CAMPUSES } from '../config/appConfig'
 import { DEFAULT_SF_MAPPINGS, SF_TEMPLATE_FILLABLE } from '../config/sfTemplateMappings'
-import { fillTemplateWorkbook, downloadWorkbook, daysLeftOut } from './sfTemplateFill'
+import { fillTemplateWorkbook, downloadWorkbook, daysLeftOut, weekdayLetter, dayMark, presentPerDay } from './sfTemplateFill'
 import { getSectionRoster, studentRecordFor, IN_CLASS_STATUSES } from './rosterBridge'
 import { customFormsForCampus, mappingMatchesForm, normaliseCustomForm } from '../config/customForms'
 
@@ -282,7 +283,7 @@ export function getAttendanceForMonth(campusKey, gradeLevel, section, schoolYear
   const byStudent = {}
   filtered.forEach(r => {
     if (!byStudent[r.studentId]) byStudent[r.studentId] = {}
-    byStudent[r.studentId][r.date] = r.status
+    byStudent[r.studentId][r.date] = normaliseStatus(r.status)   // an old 'excused' reads as present
   })
   return byStudent
 }
@@ -383,8 +384,10 @@ export function buildSF2Data(campusKey, gradeLevel, section, schoolYear, monthNa
   const info       = getSchoolInfo(campusKey)
   const students   = getSectionStudents(campusKey, gradeLevel, section, schoolYear)
   const attendance = getAttendanceForMonth(campusKey, gradeLevel, section, schoolYear, monthName)
+  const taken      = [...new Set(Object.values(attendance).flatMap(byDate => Object.keys(byDate)))]
   return {
     header: { schoolName: info.schoolName, schoolId: info.schoolId, schoolYear, gradeLevel, section, month: monthName },
+    days: schoolDaysOfMonth(schoolYear, monthName, taken),
     students: students.map(s => {
       const atRec = attendance[s.id] || attendance[s.studentId] || {}
       return {
@@ -507,28 +510,67 @@ function addHeaderRow(ws, cols, rowNum) {
   })
 }
 
+/**
+ * The SF2 sheet ALMIRENE makes when the campus has no SF2 file uploaded: one column per school day
+ * (the date and weekday letter on rows 4–5), x for absent and L for late, boys then girls, each with
+ * a TOTAL per day row (learners present), then the combined total. Learners with no sex recorded are
+ * listed last, under their own heading, so nobody is left off.
+ */
 function buildSF2Sheet(data) {
   const { header, students } = data
+  const days = data.days || []
+  const marks = { absentMark: 'x', lateMark: 'L' }
   const ws = {}
   setCell(ws, 'A1', 'School Form 2 (SF2) Daily Attendance Report of Learners', { bold: true, sz: 12 })
   setCell(ws, 'A2', `School: ${header.schoolName}  |  ID: ${header.schoolId}  |  SY: ${header.schoolYear}  |  Grade: ${header.gradeLevel}  |  Section: ${header.section}  |  Month: ${header.month}`)
-  const hcols = ['No.', "Learner's Name", 'LRN', 'Sex',
-    'M1','T1','W1','H1','F1','M2','T2','W2','H2','F2','M3','T3','W3','H3','F3',
-    'M4','T4','W4','H4','F4','M5','T5','W5','H5','F5','Absent','Tardy','Remarks']
-  addHeaderRow(ws, hcols, 4)
-  students.forEach((s, i) => {
-    const r = i + 5
-    setCell(ws, `A${r}`, i+1, { align:'center', border:true })
-    setCell(ws, `B${r}`, s.name, { border:true })
-    setCell(ws, `C${r}`, s.lrn || '', { border:true })
-    setCell(ws, `D${r}`, s.sex || '', { align:'center', border:true })
-    for (let c = 4; c < 29; c++) setCell(ws, `${COL(c)}${r}`, '', { align:'center', border:true })
-    setCell(ws, `${COL(29)}${r}`, s.totalAbsent || 0, { align:'center', border:true })
-    setCell(ws, `${COL(30)}${r}`, s.totalTardy  || 0, { align:'center', border:true })
-    setCell(ws, `${COL(31)}${r}`, '', { border:true })
+  const DAY0 = 4                                     // first day column (E)
+  const afterDays = DAY0 + days.length               // Absent, Tardy, Remarks follow the days
+  const lastCol = afterDays + 2
+  // Header: day numbers on row 4, weekday letters on row 5
+  addHeaderRow(ws, ['No.', "Learner's Name", 'LRN', 'Sex'], 4)
+  addHeaderRow(ws, ['', '', '', ''], 5)
+  days.forEach((d, i) => {
+    setCell(ws, `${COL(DAY0 + i)}4`, Number(d.slice(8, 10)), { bold: true, align: 'center', fill: HEADER_FILL, fontColor: 'FFFFFF', border: true })
+    setCell(ws, `${COL(DAY0 + i)}5`, weekdayLetter(d), { bold: true, align: 'center', fill: HEADER_FILL, fontColor: 'FFFFFF', border: true })
   })
-  ws['!ref'] = `A1:AF${students.length+4}`
-  ws['!cols'] = [{ wch:4 },{ wch:32 },{ wch:14 },{ wch:4 },...Array(25).fill({ wch:3 }),{ wch:7 },{ wch:7 },{ wch:20 }]
+  ;['Absent', 'Tardy', 'Remarks'].forEach((h, i) => {
+    setCell(ws, `${COL(afterDays + i)}4`, h, { bold: true, align: 'center', fill: HEADER_FILL, fontColor: 'FFFFFF', border: true })
+    setCell(ws, `${COL(afterDays + i)}5`, '', { fill: HEADER_FILL, border: true })
+  })
+
+  let r = 6
+  const learnerRow = (s, no) => {
+    setCell(ws, `A${r}`, no, { align: 'center', border: true })
+    setCell(ws, `B${r}`, s.name, { border: true })
+    setCell(ws, `C${r}`, s.lrn || '', { border: true })
+    setCell(ws, `D${r}`, s.sex || '', { align: 'center', border: true })
+    days.forEach((d, i) => setCell(ws, `${COL(DAY0 + i)}${r}`, dayMark(marks, s.attendance?.[d]) || '', { align: 'center', border: true }))
+    setCell(ws, `${COL(afterDays)}${r}`, s.totalAbsent || 0, { align: 'center', border: true })
+    setCell(ws, `${COL(afterDays + 1)}${r}`, s.totalTardy || 0, { align: 'center', border: true })
+    setCell(ws, `${COL(afterDays + 2)}${r}`, '', { border: true })
+    r++
+  }
+  const totalRow = (label, rows) => {
+    setCell(ws, `B${r}`, label, { bold: true, border: true })
+    ;['A', 'C', 'D'].forEach(c => setCell(ws, `${c}${r}`, '', { border: true }))
+    presentPerDay(days, rows).forEach((n, i) => setCell(ws, `${COL(DAY0 + i)}${r}`, n, { bold: true, align: 'center', border: true }))
+    for (let i = 0; i < 3; i++) setCell(ws, `${COL(afterDays + i)}${r}`, '', { border: true })
+    r++
+  }
+  const boys = students.filter(s => s.sex === 'M'), girls = students.filter(s => s.sex === 'F')
+  const others = students.filter(s => s.sex !== 'M' && s.sex !== 'F')
+  boys.forEach((s, i) => learnerRow(s, i + 1))
+  totalRow('MALE | TOTAL per day', boys)
+  girls.forEach((s, i) => learnerRow(s, i + 1))
+  totalRow('FEMALE | TOTAL per day', girls)
+  if (others.length) {
+    setCell(ws, `B${r}`, 'No sex recorded', { bold: true }); r++
+    others.forEach((s, i) => learnerRow(s, i + 1))
+  }
+  totalRow('Combined TOTAL per day', students)
+
+  ws['!ref'] = `A1:${COL(lastCol)}${r - 1}`
+  ws['!cols'] = [{ wch:4 },{ wch:32 },{ wch:14 },{ wch:4 },...Array(days.length).fill({ wch:4 }),{ wch:7 },{ wch:7 },{ wch:20 }]
   return ws
 }
 

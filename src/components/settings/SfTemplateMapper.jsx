@@ -10,8 +10,8 @@
  * starts again from the ready-made mapping for the DepEd layout.
  *
  * Forms with daily attendance columns (SF2: `days` in SF_MAPPING_FIELDS) also get "Daily columns":
- * the row for the dates, the row for the weekday letters, the first and last day column, and the
- * marks for absent, late and excused.
+ * the row for the dates, the row for the weekday letters, the first and last day column, the marks
+ * for absent and late, and (optional) the TOTAL per day rows for each list and for all learners.
  *
  * Custom forms (config/customForms.js) pass `fields` themselves and have no ready-made mapping:
  *   - a class list form has one list (Learners) or two (Boys, Girls);
@@ -259,6 +259,7 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
         cols.set(c, [...(cols.get(c) || []), 'Day'])
         if (d.dateRow)    cells.set(`${d.dateRow}:${c}`, ['Date'])
         if (d.weekdayRow) cells.set(`${d.weekdayRow}:${c}`, ['Day'])
+        for (const row of Object.values(d.totalRows || {})) if (row) cells.set(`${row}:${c}`, ['Total'])
       }
     }
     const ranges = mapping.lists.map((l, i) => ({ ...l, ...LIST_STYLE[i % LIST_STYLE.length] }))
@@ -276,6 +277,9 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
   const setDay    = (key, v) => set(m => { m.days = { ...(m.days || {}), [key]: v || (key.endsWith('Row') ? null : '') } })
   const addDays   = () => set(m => { m.days = { dateRow: null, weekdayRow: null, firstCol: '', lastCol: '', ...DEFAULT_DAY_MARKS } })
   const removeDays = () => set(m => { delete m.days })
+  const setDayTotal = (key, v) => set(m => { m.days.totalRows = { ...(m.days.totalRows || {}), [key]: v || null } })
+  // The lists' total rows, plus one for all learners when the form splits boys and girls
+  const totalKeys = [...fields.lists.map(l => ({ key: l.key, label: l.label })), ...(fields.lists.length > 1 ? [{ key: 'all', label: 'Combined' }] : [])]
 
   const pick = (r, c) => {
     if (!target) return
@@ -284,6 +288,7 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
     if (target.type === 'end')   setRow(target.key, 'endRow', r)
     if (target.type === 'col')   setColumn(target.key, numberToCol(c))
     if (target.type === 'day')   setDay(target.key, DAY_TARGETS[target.key].kind === 'row' ? r : numberToCol(c))
+    if (target.type === 'dayTotal') setDayTotal(target.key, r)
     setTarget(null)
   }
   const isActive = (type, key) => target?.type === type && target?.key === key
@@ -294,6 +299,7 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
     if (target.type === 'cell') return `the cell for ${formFieldLabel(target.key)}`
     if (target.type === 'col')  return `any cell in the ${formFieldLabel(target.key)} column`
     if (target.type === 'day')  return `any cell in the ${DAY_TARGETS[target.key].label.toLowerCase()}`
+    if (target.type === 'dayTotal') return `any cell in the ${target.key === 'all' ? 'combined' : (fields.lists.find(l => l.key === target.key)?.label || '').toLowerCase()} total row`
     const list = fields.lists.find(l => l.key === target.key)?.label
     return `the ${target.type === 'start' ? 'first' : 'last'} ${list} row`
   })()
@@ -371,9 +377,15 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
                   ))}
                   <MarkInput label="Absent" value={mapping.days.absentMark} onChange={v => setDay('absentMark', v)} />
                   <MarkInput label="Late" value={mapping.days.lateMark} onChange={v => setDay('lateMark', v)} />
-                  <MarkInput label="Excused" value={mapping.days.excusedMark} onChange={v => setDay('excusedMark', v)} />
+                  <p className="form-label mt-2 mb-1">Learners present per day (optional)</p>
+                  {totalKeys.map(t => (
+                    <PlaceRow key={t.key} kind="row" label={`${t.label} total row`} value={mapping.days.totalRows?.[t.key]}
+                      active={isActive('dayTotal', t.key)} onPick={() => toggle('dayTotal', t.key)}
+                      onType={v => setDayTotal(t.key, v)} onClear={() => setDayTotal(t.key, null)} />
+                  ))}
                   <p className="px-2 text-[10px] text-[var(--color-text-muted)] leading-snug">
-                    Monday to Friday of the month, plus any Saturday attendance was taken. Present is left blank.
+                    Monday to Friday of the month, plus any Saturday attendance was taken. Present is left blank; a
+                    total row counts the learners present each day (late counts as present).
                   </p>
                   <button type="button" onClick={removeDays}
                     className="mt-1 px-2 py-1 text-xs rounded-md text-[var(--color-text-muted)] hover:text-[var(--color-error-text)] hover:bg-[var(--color-error-light)] transition flex items-center gap-1.5">

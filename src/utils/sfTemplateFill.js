@@ -12,11 +12,14 @@
 //     ],
 //     grid:  { rows: { Filipino: 32, … }, columns: { t1: 'F', t2: 'G', t3: 'H', final: 'I' } },  // SF9 grades
 //     days:  { dateRow: 11, weekdayRow: 12, firstCol: 'D', lastCol: 'AB',                       // SF2 daily columns
-//              absentMark: 'x', lateMark: 'L', excusedMark: '' },
+//              absentMark: 'x', lateMark: 'L',
+//              totalRows: { male: 34, female: 60, all: 61 } },     // optional: learners present each day
 //   }
 // and the data has the same shape: { cells: {…}, lists: { male: [ {name, …} ] }, grid: { Filipino: { t1: 85 } },
 //   days: ['2026-06-01', …] }. With `days`, each learner row's `attendance` ({ 'YYYY-MM-DD': status })
-// puts a mark in that day's column; present is left blank, as on the DepEd form.
+// puts a mark in that day's column; present is left blank, as on the DepEd form. A total row gets, under
+// each day, how many learners of that list were present (late counts as present); a day nobody was
+// marked on (a holiday) is left blank.
 //
 // When a list has more learners than the template's rows, rows are added inside the list, styled like
 // its rows, so everyone fits and everything below moves down. One sheet can also be copied once per
@@ -165,14 +168,40 @@ export function daysLeftOut(daysMap, dates) {
   return d ? dates.length - d.dates.length : 0
 }
 
-/** The mark for one day's status: absent and late (and excused, if the school sets one) get a mark. */
+/** The mark for one day's status: absent and late get a mark; present stays blank. */
 export function dayMark(daysMap, status) {
   const marks = {
-    absent:  daysMap?.absentMark  ?? 'x',
-    late:    daysMap?.lateMark    ?? 'L',
-    excused: daysMap?.excusedMark ?? '',
+    absent: daysMap?.absentMark ?? 'x',
+    late:   daysMap?.lateMark   ?? 'L',
   }
   return marks[status] || null
+}
+
+/**
+ * Learners present on each day of `days.dates` (late counts as present), for one list of learner rows.
+ * A day on which none of them has a record is '' (no class, or attendance not taken).
+ */
+export function presentPerDay(dates, rows = []) {
+  return dates.map(date => {
+    const statuses = rows.map(r => r?.attendance?.[date]).filter(Boolean)
+    return statuses.length ? statuses.filter(s => s === 'present' || s === 'late').length : ''
+  })
+}
+
+/**
+ * Write the TOTAL per day rows. `shiftOf(row)` gives how far rows added to the lists moved that row down.
+ * `lists` = the learner rows by list key ('male', 'female', 'all').
+ */
+export function fillDayTotals(ws, days, lists, shiftOf = () => 0) {
+  for (const [key, row] of Object.entries(days.totalRows || {})) {
+    if (!row) continue
+    const r = Number(row) + shiftOf(Number(row))
+    const counts = presentPerDay(days.dates, lists?.[key] || [])
+    for (let c = days.first; c <= days.last; c++) {
+      const i = c - days.first
+      writeCell(ws, r, c, i < counts.length && counts[i] !== '' ? counts[i] : null)
+    }
+  }
 }
 
 /** Day numbers and weekday letters over the daily columns; columns with no school day are emptied. */
@@ -232,8 +261,15 @@ export function fillSheet(ws, mapping, data) {
   const days = dayColumns(mapping.days, data.days)
   if (days) fillDayHeader(ws, days)
   let added = 0
+  const addedTo = []                                   // [{ endRow, count }] per list, as mapped
   const lists = [...(mapping.lists || [])].sort((a, b) => b.startRow - a.startRow)
-  for (const list of lists) added += fillList(ws, list, data.lists?.[list.key] || [], days)
+  for (const list of lists) {
+    const n = fillList(ws, list, data.lists?.[list.key] || [], days)
+    addedTo.push({ endRow: list.endRow, count: n })
+    added += n
+  }
+  // A total row moves down by the rows added to every list above it
+  if (days) fillDayTotals(ws, days, data.lists, (row) => addedTo.filter(l => l.endRow < row).reduce((a, l) => a + l.count, 0))
   return added
 }
 
@@ -369,7 +405,7 @@ export function sheetPreview(ws, { maxRows = 220, maxCols = 60 } = {}) {
  */
 export function mappingProblems(mapping, fields) {
   const out = []
-  const labelOf = (key) => fields?.lists?.find(l => l.key === key)?.label || key
+  const labelOf = (key) => fields?.lists?.find(l => l.key === key)?.label || (key === 'all' ? 'Combined' : key)
   const lists = mapping?.lists || []
   // A per-learner form has no lists: it needs at least one value placed on the sheet
   if (mapping?.perLearner && !Object.values(mapping.cells || {}).some(Boolean)) out.push('Place at least one value on the sheet.')
@@ -383,6 +419,10 @@ export function mappingProblems(mapping, fields) {
     if (!days.dateRow) out.push('Daily columns: set the row for the dates.')
     if (!days.firstCol || !days.lastCol) out.push('Daily columns: set the first and last day column.')
     else if (colToNumber(days.lastCol) < colToNumber(days.firstCol)) out.push('Daily columns: the last day column is before the first.')
+    for (const [key, row] of Object.entries(days.totalRows || {})) {
+      const inside = row && lists.find(l => l.startRow && l.endRow && row >= l.startRow && row <= l.endRow)
+      if (inside) out.push(`${labelOf(key)} total row is inside the ${labelOf(inside.key)} rows.`)
+    }
   }
   for (let i = 0; i < lists.length; i++) for (let j = i + 1; j < lists.length; j++) {
     const a = lists[i], b = lists[j]

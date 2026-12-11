@@ -5,8 +5,8 @@
 // The template files themselves are not shipped with ALMIRENE; each school uploads its own copy.
 // Shape: see src/utils/sfTemplateFill.js.
 
-/** Marks in the daily columns: absent 'x', late 'L'; excused has none unless the school sets one. */
-export const DEFAULT_DAY_MARKS = { absentMark: 'x', lateMark: 'L', excusedMark: '' }
+/** Marks in the daily columns: absent 'x', late 'L'. Present is left blank. */
+export const DEFAULT_DAY_MARKS = { absentMark: 'x', lateMark: 'L' }
 
 const SF2_LIST_COLUMNS ={ name: 'B', totalAbsent: 'AC', totalTardy: 'AD' }
 const SF5_LIST_COLUMNS = { lrn: 'A', name: 'B', gwa: 'F', action: 'G', failedAreas: 'I' }
@@ -16,8 +16,10 @@ export const DEFAULT_SF_MAPPINGS = {
   sf2: {
     layout: 'DepEd SF2 — Daily Attendance Report of Learners',
     cells: { schoolId: 'C6', schoolYear: 'K6', month: 'X6', schoolName: 'C8', gradeLevel: 'X8', section: 'AC8', schoolDays: 'AG63' },
-    // 25 day columns D–AB: the date goes in row 11, the weekday letter in row 12
-    days: { dateRow: 11, weekdayRow: 12, firstCol: 'D', lastCol: 'AB', ...DEFAULT_DAY_MARKS },
+    // 25 day columns D–AB: the date goes in row 11, the weekday letter in row 12. Learners present each
+    // day go in the MALE (34), FEMALE (60) and Combined (61) TOTAL Per Day rows.
+    days: { dateRow: 11, weekdayRow: 12, firstCol: 'D', lastCol: 'AB', ...DEFAULT_DAY_MARKS,
+            totalRows: { male: 34, female: 60, all: 61 } },
     lists: [
       { key: 'male',   label: 'Boys',  startRow: 13, endRow: 33, columns: SF2_LIST_COLUMNS },
       { key: 'female', label: 'Girls', startRow: 35, endRow: 59, columns: SF2_LIST_COLUMNS },

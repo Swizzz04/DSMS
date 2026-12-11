@@ -266,3 +266,50 @@ describe('getSubjectsForSection reads Subject Load as it is stored', () => {
     expect(getSubjectsForSection('Carcar', 'Grade 7', 'A', '2025-2026')).toEqual([])
   })
 })
+
+// ── Excused removed: older records read as present (2c-3b) ──
+import { normaliseStatus, computeStudentAttendance, generateSF2, ATTENDANCE_STATUSES, DEFAULT_ATTENDANCE_CONFIG } from '../engines/attendanceEngine'
+import { getAttendance } from '../utils/attendanceBridge'
+
+describe('no excused status', () => {
+  it('the statuses are present, absent and late; a saved excused counts as present', () => {
+    expect(ATTENDANCE_STATUSES).toEqual(['present', 'absent', 'late'])
+    expect(normaliseStatus('excused')).toBe('present')
+    expect(normaliseStatus('absent')).toBe('absent')
+    expect('excusedAbsenceCounts' in DEFAULT_ATTENDANCE_CONFIG).toBe(false)
+  })
+  it('the engine counts an old excused record as present, never as an absence', () => {
+    const recs = [{ date: '2026-06-01', status: 'excused' }, { date: '2026-06-02', status: 'excused' }, { date: '2026-06-03', status: 'excused' }, { date: '2026-06-04', status: 'absent' }]
+    const st = computeStudentAttendance(recs, {})
+    expect(st).toMatchObject({ present: 3, absent: 1, absenceEquivalent: 1, consecutiveAbsences: 1 })
+    expect('excused' in st).toBe(false)
+    const sf2 = generateSF2(recs.map(r => ({ ...r, studentId: 's1', studentName: 'Ana' })), '2026-06', {})
+    expect(sf2.students[0].totals).toEqual({ present: 3, absent: 1, late: 0, daysOfClass: 4 })
+  })
+  it('the attendance bridge and SF2 read an old excused record as present', () => {
+    const SY = '2026-2027'
+    localStorage.setItem('almirene_subject_loads', JSON.stringify({
+      Carcar: { [SY]: { basicEdSections: { 'Grade 7': [{ id: 'sec-7a', defaultName: 'Grade 7-A' }] } } },
+    }))
+    localStorage.setItem('almirene_attendance', JSON.stringify([
+      { studentId: 's1', date: '2026-06-01', status: 'excused', campusKey: 'Carcar', schoolYear: SY, sectionId: 'sec-7a' },
+    ]))
+    expect(getAttendance({ sectionId: 'sec-7a' })[0].status).toBe('present')
+    expect(getAttendanceForMonth('Carcar', 'Grade 7', 'Grade 7-A', SY, 'June')).toEqual({ s1: { '2026-06-01': 'present' } })
+  })
+})
+
+describe('buildSF2Data has the school days for the plain SF2 sheet', () => {
+  it('June 2026 with a Saturday class', () => {
+    const SY = '2026-2027'
+    localStorage.setItem('almirene_subject_loads', JSON.stringify({
+      Carcar: { [SY]: { basicEdSections: { 'Grade 7': [{ id: 'sec-7a', defaultName: 'Grade 7-A' }] } } },
+    }))
+    localStorage.setItem('almirene_attendance', JSON.stringify([
+      { studentId: 's1', date: '2026-06-13', status: 'present', campusKey: 'Carcar', schoolYear: SY, sectionId: 'sec-7a' },
+    ]))
+    const data = buildSF2Data('Carcar', 'Grade 7', 'Grade 7-A', SY, 'June')
+    expect(data.days.length).toBe(23)
+    expect(data.days).toContain('2026-06-13')
+  })
+})
