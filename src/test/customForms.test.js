@@ -20,7 +20,7 @@ describe('custom form settings', () => {
   it('what Map fields asks for', () => {
     expect(customMappingFields({})).toEqual({ lists: [{ key: 'all', label: 'Learners' }] })
     expect(customMappingFields({ listLayout: 'bySex' }).lists.map(l => l.key)).toEqual(['male', 'female'])
-    expect(customMappingFields({ kind: 'perLearner' })).toEqual({ lists: [], perLearner: true })
+    expect(customMappingFields({ kind: 'perLearner' })).toEqual({ lists: [], perLearner: true, grid: true })
   })
   it('a class list exported per month also gets daily columns; a per-learner form never does', () => {
     expect(customMappingFields({ needsMonth: true })).toEqual({ lists: [{ key: 'all', label: 'Learners' }], days: true })
@@ -59,8 +59,8 @@ describe('per-learner mapping', () => {
   it('one sheet per learner, with the class values and a number', () => {
     const sheets = perLearnerSheets({ cells: { schoolName: 'S', section: '7-A' }, learners: [{ name: 'CRUZ, Ana', lrn: '1' }, { name: 'DIAZ, Ben', lrn: '2' }] })
     expect(sheets).toEqual([
-      { sheetName: 'CRUZ, Ana', cells: { schoolName: 'S', section: '7-A', name: 'CRUZ, Ana', lrn: '1', rowNo: 1 } },
-      { sheetName: 'DIAZ, Ben', cells: { schoolName: 'S', section: '7-A', name: 'DIAZ, Ben', lrn: '2', rowNo: 2 } },
+      { sheetName: 'CRUZ, Ana', cells: { schoolName: 'S', section: '7-A', name: 'CRUZ, Ana', lrn: '1', rowNo: 1 }, grid: {} },
+      { sheetName: 'DIAZ, Ben', cells: { schoolName: 'S', section: '7-A', name: 'DIAZ, Ben', lrn: '2', rowNo: 2 }, grid: {} },
     ])
   })
   it('fills a real workbook: one named copy per learner, each with its own values', async () => {

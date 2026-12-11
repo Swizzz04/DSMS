@@ -13,6 +13,10 @@
  * the row for the dates, the row for the weekday letters, the first and last day column, the marks
  * for absent and late, and (optional) the TOTAL per day rows for each list and for all learners.
  *
+ * One-per-learner forms (`grid` in fields) also get a "Grades table": the row of each subject (the
+ * subjects of the file's grade levels, passed in `subjects`, plus any typed in) and the columns for
+ * each period, the final grade and the remarks.
+ *
  * Custom forms (config/customForms.js) pass `fields` themselves and have no ready-made mapping:
  *   - a class list form has one list (Learners) or two (Boys, Girls);
  *   - a "one per learner" form has no list: class and learner values go in cells on the one sheet,
@@ -22,8 +26,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { X, MousePointerClick, Eye, Grid3x3, RotateCcw, Save, AlertTriangle, Loader2, Trash2 } from 'lucide-react'
 import { ModalPortal, ConfirmDialog } from '../UIComponents'
 import GroupedSelect from '../GroupedSelect'
-import { DEFAULT_SF_MAPPINGS, SF_MAPPING_FIELDS, DEFAULT_DAY_MARKS, sampleDataFor } from '../../config/sfTemplateMappings'
-import { FORM_FIELD_LIBRARY, formFieldLabel, formFieldGroups } from '../../config/formFieldLibrary'
+import { DEFAULT_SF_MAPPINGS, SF_MAPPING_FIELDS, DEFAULT_DAY_MARKS, sampleDataFor, sampleGradesFor } from '../../config/sfTemplateMappings'
+import { FORM_FIELD_LIBRARY, GRADE_COLUMNS, formFieldLabel, formFieldGroups } from '../../config/formFieldLibrary'
 import {
   loadExcelJS, base64ToBytes, pickSheet, sheetPreview, fillTemplateWorkbook,
   addressOf, numberToCol, parseAddress, colToNumber, mappingProblems,
@@ -164,6 +168,24 @@ function MarkInput({ label, value, onChange }) {
   )
 }
 
+// A subject typed in by hand (one not in Subject Load, or before Subject Load is set up)
+function AddSubject({ existing, onAdd }) {
+  const [name, setName] = useState('')
+  const add = () => {
+    const sub = name.trim()
+    if (!sub || existing.some(e => e.toLowerCase() === sub.toLowerCase())) return
+    onAdd(sub); setName('')
+  }
+  return (
+    <div className="flex items-center gap-1.5 px-2 py-1">
+      <input value={name} onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') add() }}
+        placeholder="Add a subject…" aria-label="Add a subject"
+        className="flex-1 min-w-0 px-2 py-1 text-xs rounded-md border border-[var(--color-border)] bg-[var(--color-bg-subtle)] text-[var(--color-text-primary)] outline-none focus:ring-2 focus:ring-primary" />
+      <button type="button" onClick={add} className="px-2 py-1 text-xs font-medium rounded-md text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] transition">Add</button>
+    </div>
+  )
+}
+
 const DAY_TARGETS = {
   dateRow:    { kind: 'row', label: 'Row for the dates' },
   weekdayRow: { kind: 'row', label: 'Row for the weekday letters' },
@@ -176,7 +198,7 @@ const LIST_STYLE = [
   { headClass: 'bg-[var(--color-success-light)] text-[var(--color-success-text)]', cellClass: 'bg-[var(--color-success-light)] text-[var(--color-text-primary)]' },
 ]
 
-export default function SfTemplateMapper({ open, formId, formLabel, template, onSave, onClose, fields: fieldsProp }) {
+export default function SfTemplateMapper({ open, formId, formLabel, template, onSave, onClose, fields: fieldsProp, subjects = [] }) {
   const fields = fieldsProp || SF_MAPPING_FIELDS[formId]
   const hasReadyMade = !!DEFAULT_SF_MAPPINGS[formId]
   const perLearner = !!fields?.perLearner
@@ -225,8 +247,9 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
     setSamplePreview(null)
     const sample = sampleDataFor(FORM_FIELD_LIBRARY)
     // One per learner: the first made-up learner's copy is shown
+    const grid = sampleGradesFor(Object.keys(mapping.grid?.rows || {}))
     const data = mapping.perLearner
-      ? sample.lists.all.slice(0, 2).map(l => ({ sheetName: l.name, cells: { ...sample.cells, ...l } }))
+      ? sample.lists.all.slice(0, 2).map(l => ({ sheetName: l.name, cells: { ...sample.cells, ...l }, grid }))
       : sample
     fillTemplateWorkbook(template.fileData, mapping, data, ExcelJS)
       .then(({ workbook: filled }) => { if (alive) setSamplePreview(sheetPreview(mapping.perLearner ? filled.worksheets[0] : pickSheet(filled, mapping.sheet))) })
@@ -262,6 +285,17 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
         for (const row of Object.values(d.totalRows || {})) if (row) cells.set(`${row}:${c}`, ['Total'])
       }
     }
+    // Grades table: each subject's cell in each placed column
+    const g = mapping.grid
+    if (g) {
+      for (const [sub, row] of Object.entries(g.rows || {})) {
+        if (!row) continue
+        for (const col of GRADE_COLUMNS) {
+          const c = g.columns?.[col.key] ? colToNumber(g.columns[col.key]) : 0
+          if (c) cells.set(`${row}:${c}`, [`${sub} · ${col.key === 'final' ? 'Final' : col.key === 'remarks' ? 'Remarks' : col.key.toUpperCase()}`])
+        }
+      }
+    }
     const ranges = mapping.lists.map((l, i) => ({ ...l, ...LIST_STYLE[i % LIST_STYLE.length] }))
     const rowList = (r) => ranges.find(l => l.startRow && l.endRow && r >= l.startRow && r <= l.endRow) || null
     return { cells, cols, rowList }
@@ -277,6 +311,18 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
   const setDay    = (key, v) => set(m => { m.days = { ...(m.days || {}), [key]: v || (key.endsWith('Row') ? null : '') } })
   const addDays   = () => set(m => { m.days = { dateRow: null, weekdayRow: null, firstCol: '', lastCol: '', ...DEFAULT_DAY_MARKS } })
   const removeDays = () => set(m => { delete m.days })
+  // Grades table: rows keyed by subject, columns by GRADE_COLUMNS key; an empty table is dropped
+  const setGrid = (fn) => set(m => {
+    m.grid = { rows: { ...(m.grid?.rows || {}) }, columns: { ...(m.grid?.columns || {}) } }
+    fn(m.grid)
+    for (const [k, v] of Object.entries(m.grid.rows)) if (v === undefined) delete m.grid.rows[k]
+    for (const [k, v] of Object.entries(m.grid.columns)) if (!v) delete m.grid.columns[k]
+    if (!Object.keys(m.grid.rows).length && !Object.keys(m.grid.columns).length) delete m.grid
+  })
+  const setGridRow = (sub, v) => setGrid(g => { g.rows[sub] = v || null })
+  const removeGridRow = (sub) => setGrid(g => { g.rows[sub] = undefined })
+  const setGridCol = (key, v) => setGrid(g => { g.columns[key] = v || '' })
+  const gridSubjects = [...subjects, ...Object.keys(mapping.grid?.rows || {}).filter(s => !subjects.includes(s))]
   const setDayTotal = (key, v) => set(m => { m.days.totalRows = { ...(m.days.totalRows || {}), [key]: v || null } })
   // The lists' total rows, plus one for all learners when the form splits boys and girls
   const totalKeys = [...fields.lists.map(l => ({ key: l.key, label: l.label })), ...(fields.lists.length > 1 ? [{ key: 'all', label: 'Combined' }] : [])]
@@ -289,6 +335,8 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
     if (target.type === 'col')   setColumn(target.key, numberToCol(c))
     if (target.type === 'day')   setDay(target.key, DAY_TARGETS[target.key].kind === 'row' ? r : numberToCol(c))
     if (target.type === 'dayTotal') setDayTotal(target.key, r)
+    if (target.type === 'gridRow') setGridRow(target.key, r)
+    if (target.type === 'gridCol') setGridCol(target.key, numberToCol(c))
     setTarget(null)
   }
   const isActive = (type, key) => target?.type === type && target?.key === key
@@ -299,6 +347,8 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
     if (target.type === 'cell') return `the cell for ${formFieldLabel(target.key)}`
     if (target.type === 'col')  return `any cell in the ${formFieldLabel(target.key)} column`
     if (target.type === 'day')  return `any cell in the ${DAY_TARGETS[target.key].label.toLowerCase()}`
+    if (target.type === 'gridRow') return `any cell in the ${target.key} row`
+    if (target.type === 'gridCol') return `any cell in the ${GRADE_COLUMNS.find(c => c.key === target.key)?.label.toLowerCase()} column`
     if (target.type === 'dayTotal') return `any cell in the ${target.key === 'all' ? 'combined' : (fields.lists.find(l => l.key === target.key)?.label || '').toLowerCase()} total row`
     const list = fields.lists.find(l => l.key === target.key)?.label
     return `the ${target.type === 'start' ? 'first' : 'last'} ${list} row`
@@ -379,6 +429,28 @@ export default function SfTemplateMapper({ open, formId, formLabel, template, on
                 ))}
                 <AddField scope="learner" placed={Object.keys(columns)} label="Add a column…"
                   onAdd={key => { setColumn(key, ''); setView('map'); setTarget({ type: 'col', key }) }} />
+              </section>}
+              {fields.grid && perLearner && <section>
+                <p className="form-label mb-1">Grades table</p>
+                <p className="px-2 mb-1 text-[10px] text-[var(--color-text-muted)] leading-snug">
+                  Click the row of each subject, then the column of each period. Subjects come from Subject Load for this file's grade levels.
+                </p>
+                {gridSubjects.length === 0 && (
+                  <p className="px-2 text-[11px] text-[var(--color-text-muted)]">No subjects in Subject Load for these grade levels yet. Type a subject's name below.</p>
+                )}
+                {gridSubjects.map(sub => (
+                  <PlaceRow key={sub} kind="row" label={sub} value={mapping.grid?.rows?.[sub]}
+                    active={isActive('gridRow', sub)} onPick={() => toggle('gridRow', sub)}
+                    onType={v => setGridRow(sub, v)} onClear={() => setGridRow(sub, null)}
+                    onRemove={subjects.includes(sub) ? undefined : () => removeGridRow(sub)} />
+                ))}
+                <AddSubject existing={gridSubjects} onAdd={sub => { setGridRow(sub, null); setView('map'); setTarget({ type: 'gridRow', key: sub }) }} />
+                <p className="form-label mt-2 mb-1">Columns</p>
+                {GRADE_COLUMNS.map(c => (
+                  <PlaceRow key={c.key} kind="col" label={c.label} value={mapping.grid?.columns?.[c.key]}
+                    active={isActive('gridCol', c.key)} onPick={() => toggle('gridCol', c.key)}
+                    onType={v => setGridCol(c.key, v)} onClear={() => setGridCol(c.key, '')} />
+                ))}
               </section>}
               {fields.days && !perLearner && <section>
                 <p className="form-label mb-1">Daily columns</p>

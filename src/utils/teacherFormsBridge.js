@@ -5,6 +5,7 @@
 
 import { GRADING_PERIODS } from '../engines/gradingEngine'
 import { normaliseStatus } from '../engines/attendanceEngine'
+import { SCHOOL_MONTHS } from '../config/formFieldLibrary'
 import { readCampusSchoolYears, getCurrentSchoolYear, CAMPUSES } from '../config/appConfig'
 import { DEFAULT_SF_MAPPINGS, SF_TEMPLATE_FILLABLE } from '../config/sfTemplateMappings'
 import { fillTemplateWorkbook, downloadWorkbook, daysLeftOut, weekdayLetter, dayMark, presentPerDay } from './sfTemplateFill'
@@ -269,34 +270,140 @@ export function getSectionIds(campusKey, gradeLevel, section, schoolYear) {
  * can move a day into the next month.
  */
 export function getAttendanceForMonth(campusKey, gradeLevel, section, schoolYear, monthName) {
-  const records = load(ATTEND_KEY) || []
   const ym = monthOfSchoolYear(schoolYear, monthName)
-  if (!ym || !Array.isArray(records)) return {}
+  return ym ? readSectionAttendance(campusKey, gradeLevel, section, schoolYear, [ym]) : {}
+}
+
+/** One section's attendance for its whole school year (June to May): { [studentId]: { date: status } }. */
+export function getAttendanceForSchoolYear(campusKey, gradeLevel, section, schoolYear) {
+  const months = MONTHS.map(m => monthOfSchoolYear(schoolYear, m)).filter(Boolean)
+  return months.length ? readSectionAttendance(campusKey, gradeLevel, section, schoolYear, months) : {}
+}
+
+// The section's records in the given 'YYYY-MM' months, by learner and date
+function readSectionAttendance(campusKey, gradeLevel, section, schoolYear, yms) {
+  const records = load(ATTEND_KEY) || []
+  if (!Array.isArray(records)) return {}
+  const months = new Set(yms)
   const campuses = campusRefs(campusKey)
   const sectionIds = new Set(getSectionIds(campusKey, gradeLevel, section, schoolYear))
-  const filtered = records.filter(r =>
-    String(r.date || '').slice(0, 7) === ym &&
-    (!campusKey  || !r.campusKey  || campuses.has(r.campusKey)) &&
-    (!schoolYear || !r.schoolYear || r.schoolYear === schoolYear) &&
-    (sectionIds.has(r.sectionId) || (!!gradeLevel && r.gradeLevel === gradeLevel && r.section === section))
-  )
   const byStudent = {}
-  filtered.forEach(r => {
+  for (const r of records) {
+    if (!r || !months.has(String(r.date || '').slice(0, 7))) continue
+    if (campusKey && r.campusKey && !campuses.has(r.campusKey)) continue
+    if (schoolYear && r.schoolYear && r.schoolYear !== schoolYear) continue
+    if (!(sectionIds.has(r.sectionId) || (!!gradeLevel && r.gradeLevel === gradeLevel && r.section === section))) continue
     if (!byStudent[r.studentId]) byStudent[r.studentId] = {}
     byStudent[r.studentId][r.date] = normaliseStatus(r.status)   // an old 'excused' reads as present
-  })
+  }
   return byStudent
 }
 
+/**
+ * Attendance month by month for a school year, for report cards: the section's school days per month
+ * (days attendance was taken) and each learner's days present (late counts) and absent. A month with
+ * no school days gives '' (a report card leaves months still to come blank). Pure (exported for tests).
+ *   → { cells: { schoolDays_jun, …, schoolDaysTotal }, byLearner(id) → { present_jun, absent_jun, …, presentTotal, absentTotal } }
+ */
+export function monthlyAttendance(byStudent, schoolYear) {
+  const months = SCHOOL_MONTHS.map(([k, label]) => ({ k, ym: monthOfSchoolYear(schoolYear, label) }))
+  const taken = new Set(Object.values(byStudent).flatMap(byDate => Object.keys(byDate)))
+  const daysIn = (ym) => [...taken].filter(d => d.slice(0, 7) === ym).length
+  const cells = {}
+  let total = 0
+  for (const { k, ym } of months) { const n = ym ? daysIn(ym) : 0; cells[`schoolDays_${k}`] = n || ''; total += n }
+  cells.schoolDaysTotal = total || ''
+  const byLearner = (id, altId) => {
+    const rec = byStudent[id] || (altId ? byStudent[altId] : null) || {}
+    const out = {}
+    let present = 0, absent = 0
+    for (const { k, ym } of months) {
+      if (!cells[`schoolDays_${k}`]) { out[`present_${k}`] = ''; out[`absent_${k}`] = ''; continue }
+      const statuses = Object.entries(rec).filter(([d]) => d.slice(0, 7) === ym).map(([, st]) => st)
+      const p = statuses.filter(st => st === 'present' || st === 'late').length
+      const a = statuses.filter(st => st === 'absent').length
+      out[`present_${k}`] = p; out[`absent_${k}`] = a
+      present += p; absent += a
+    }
+    out.presentTotal = total ? present : ''
+    out.absentTotal  = total ? absent : ''
+    return out
+  }
+  return { cells, byLearner }
+}
+
+/**
+ * A learner's grades table: { [subject]: { p1, p2, p3, p4, final, remarks } }. Periods go by position
+ * (p1 = Q1 or T1 …). Final = the rounded average of the periods graded so far; Remarks = Passed (75 and
+ * up) or Failed. Subjects are the grade's subjects from Subject Load, then any other subject the
+ * learner has grades in. Pure (exported for tests).
+ */
+export function learnerGradeTable(grades, subjects, periodIds) {
+  const all = [...subjects]
+  for (const g of grades) if (g.subjectName && !all.includes(g.subjectName)) all.push(g.subjectName)
+  const table = {}
+  for (const sub of all) {
+    const row = {}
+    const vals = []
+    periodIds.forEach((p, i) => {
+      // the latest record wins if a period was saved more than once
+      const rec = grades.filter(g => g.subjectName === sub && g.period === p)
+        .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))[0]
+      const v = typeof rec?.transmuted === 'number' ? rec.transmuted : ''
+      row[`p${i + 1}`] = v
+      if (v !== '') vals.push(v)
+    })
+    row.final = vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : ''
+    row.remarks = row.final === '' ? '' : row.final >= 75 ? 'Passed' : 'Failed'
+    table[sub] = row
+  }
+  return table
+}
+
+/**
+ * The grades School Forms show: submitted by the teacher, approved, or posted after a grade change.
+ * Drafts never appear. (No screen approves grades yet; once one does, this can become approved and
+ * posted only.)
+ */
+export const FORM_GRADE_STATUSES = ['submitted', 'approved', 'posted']
+
+/**
+ * A section's grades for a school year. The e-Class Record saves each grade with the section's id
+ * (not its grade and name), so grades are matched by the section's id; older records that carry the
+ * grade and section name still match.
+ */
 export function getGradesForSection(campusKey, gradeLevel, section, schoolYear) {
   const grades = load(GRADES_KEY) || []
+  if (!Array.isArray(grades)) return []
+  const statuses = new Set(FORM_GRADE_STATUSES)
+  const campuses = campusRefs(campusKey)
+  const sectionIds = new Set(getSectionIds(campusKey, gradeLevel, section, schoolYear))
   return grades.filter(g =>
-    g.status === 'posted' &&
-    (!campusKey  || g.campusKey === campusKey) &&
-    (!gradeLevel || g.gradeLevel === gradeLevel) &&
-    (!section    || g.section === section) &&
-    (!schoolYear || g.schoolYear === schoolYear)
+    g && statuses.has(g.status) &&
+    (!campusKey  || !g.campusKey  || campuses.has(g.campusKey)) &&
+    (!schoolYear || !g.schoolYear || g.schoolYear === schoolYear) &&
+    (sectionIds.has(g.sectionId) || (!!gradeLevel && g.gradeLevel === gradeLevel && g.section === section))
   )
+}
+
+/**
+ * The subjects a template file can show: those of its grade levels in Subject Load for the school
+ * year (every grade's when the file is for all grade levels), in Subject Load order.
+ */
+export function getSubjectsForGrades(campusKey, gradeLevels = [], schoolYear = getCurrentSchoolYear(campusKey)) {
+  const all = load(LOADS_KEY)
+  if (!all || typeof all !== 'object' || Array.isArray(all)) return []
+  const refs = campusKey ? [...campusRefs(campusKey)] : Object.keys(all)
+  const grades = new Set(gradeLevels)
+  const out = []
+  for (const ref of refs) {
+    const bySubject = all[ref]?.[schoolYear]?.basicEdSubjects || {}
+    for (const [grade, subs] of Object.entries(bySubject)) {
+      if (grades.size && !grades.has(grade)) continue
+      for (const sub of subs || []) if (sub && !out.includes(sub)) out.push(sub)
+    }
+  }
+  return out
 }
 
 /**
@@ -698,7 +805,10 @@ export function buildFormContext(campusKey, gradeLevel, section, schoolYear, { m
   const students   = [...getSectionStudents(campusKey, gradeLevel, section, schoolYear)].sort(byName)
   const attendance = month ? getAttendanceForMonth(campusKey, gradeLevel, section, schoolYear, month) : {}
   const grades     = getGradesForSection(campusKey, gradeLevel, section, schoolYear)
-  const lastPeriod = getPeriodIdsForSchoolYear(schoolYear, campusKey).slice(-1)[0] || 'Q4'
+  const periodIds  = getPeriodIdsForSchoolYear(schoolYear, campusKey)
+  const lastPeriod = periodIds.slice(-1)[0] || 'Q4'
+  const subjects   = getSubjectsForSection(campusKey, gradeLevel, section, schoolYear)
+  const byMonth    = monthlyAttendance(getAttendanceForSchoolYear(campusKey, gradeLevel, section, schoolYear), schoolYear)
   const today      = new Date()
   // The dates attendance was taken for the section, and the school days the daily columns show
   const taken = [...new Set(Object.values(attendance).flatMap(byDate => Object.keys(byDate)))].sort()
@@ -716,6 +826,9 @@ export function buildFormContext(campusKey, gradeLevel, section, schoolYear, { m
       totalAbsent: Object.values(atRec).filter(v => v === 'absent').length,
       totalTardy:  Object.values(atRec).filter(v => v === 'late').length,
       ...summariseGrades(s, grades, lastPeriod),
+      ...byMonth.byLearner(s.id, s.studentId),
+      // a grades table (one row per subject), filled on one-per-learner forms such as SF9
+      grades: learnerGradeTable(grades.filter(g => g.studentId === s.id || g.studentId === s.studentId), subjects, periodIds),
     }
   })
   const male = learners.filter(l => l.sex === 'M').length
@@ -728,6 +841,7 @@ export function buildFormContext(campusKey, gradeLevel, section, schoolYear, { m
       dateToday: formatFormDate(today.toISOString().slice(0, 10)),
       // days of classes: the Monday–Saturday dates attendance was actually taken
       schoolDays: month ? taken.filter(d => days.includes(d)).length : '',
+      ...byMonth.cells,
     },
     learners,
     days,
@@ -1049,6 +1163,7 @@ export function perLearnerSheets(context) {
   return (context.learners || []).map((l, i) => ({
     sheetName: l.name || [l.lastName, l.firstName].filter(Boolean).join(', ') || `Learner ${i + 1}`,
     cells: { ...context.cells, ...l, rowNo: i + 1 },
+    grid: l.grades || {},
   }))
 }
 

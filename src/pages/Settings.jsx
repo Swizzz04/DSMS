@@ -27,7 +27,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { loadCampusCfg, saveCampusCfg } from '../utils/campusConfigBridge'
 // Imported under another name: this page has its own saveWebsiteContent (the Save button handler)
 import { getWebsiteContent, saveWebsiteContent as storeWebsiteContent } from '../utils/websiteContentBridge'
-import { getFormTemplates, saveFormTemplates, getCustomFormTypes, saveCustomFormTypes, templateGrades, templateGradeOverlaps } from '../utils/teacherFormsBridge'
+import { getFormTemplates, saveFormTemplates, getCustomFormTypes, saveCustomFormTypes, templateGrades, templateGradeOverlaps, getSubjectsForGrades } from '../utils/teacherFormsBridge'
 import { templateFileProblem, SF_TEMPLATE_EXTENSION } from '../utils/sfTemplateFill'
 import { SF_TEMPLATE_FILLABLE } from '../config/sfTemplateMappings'
 import SfTemplateMapper from '../components/settings/SfTemplateMapper'
@@ -3531,6 +3531,7 @@ export default function Settings() {
                   formLabel={`${form?.label || file.type.toUpperCase()}${grades.length ? ` (${gradeSummary(grades)})` : ''}`}
                   template={file}
                   fields={form ? customMappingFields(form) : undefined}
+                  subjects={getSubjectsForGrades(tplCampus || file.campusKey || '', grades)}
                   onSave={(mapping) => saveTemplateMapping(file.id, mapping)}
                   onClose={() => setMapperFor(null)}
                 />
