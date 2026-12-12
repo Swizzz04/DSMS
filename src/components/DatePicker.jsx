@@ -340,7 +340,12 @@ export default function DatePicker({
           {/* Today shortcut */}
           <div className="mt-2 pt-2 border-t border-[var(--color-border)] flex justify-center">
             <button type="button"
-              onClick={() => { setViewYear(today.getFullYear()); setViewMonth(today.getMonth()); selectDate(today.getDate()) }}
+              onClick={() => {
+                // Today's own date, whatever month is on screen (selectDate would use the month shown)
+                onChange?.(todayYMD())
+                setOpen(false); setShowYearPicker(false)
+                buttonRef.current?.focus()
+              }}
               className="text-[11px] font-medium text-[var(--color-primary-readable)] hover:underline">Today</button>
           </div>
         </>
