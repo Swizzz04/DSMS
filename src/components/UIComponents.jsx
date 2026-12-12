@@ -104,6 +104,8 @@ const CLOSE_LABEL = /^(cancel|close|back|done|no|not now)$/i
 const NON_ENTER_INPUT = /^(button|submit|reset|checkbox|radio|file|range|color|image)$/i
 
 function closeButtonOf(host) {
+  const marked = host.querySelector('[data-modal-cancel]:not(:disabled)')
+  if (marked) return marked
   const x = host.querySelector('button[aria-label="Close"]:not(:disabled), button[aria-label="close"]:not(:disabled)')
   if (x) return x
   const byText = [...host.querySelectorAll('button:not(:disabled)')]
@@ -613,6 +615,7 @@ export function ConfirmDialog({
   open, title, message,
   onConfirm, onCancel,
   confirmLabel = 'Confirm',
+  cancelLabel = 'Cancel',
   danger = false,
   loading = false,
 }) {
@@ -679,9 +682,10 @@ export function ConfirmDialog({
           <button
             onClick={onCancel}
             disabled={loading}
+            data-modal-cancel
             className="btn btn-ghost flex-1 py-2.5"
           >
-            Cancel
+            {cancelLabel}
           </button>
           <button
             onClick={onConfirm}

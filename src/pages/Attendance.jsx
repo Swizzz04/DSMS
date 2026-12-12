@@ -20,11 +20,11 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import {
   Calendar, Users, Check, X, Clock, AlertCircle,
   ArrowLeft, Save, ChevronLeft, ChevronRight,
-  BarChart2, FileText, CheckCircle, Info,
+  BarChart2, FileText, CheckCircle, Info, RotateCcw,
 } from 'lucide-react'
 import { useAuth }      from '../context/AuthContext'
 import { useAppConfig } from '../context/AppConfigContext'
-import { PageSkeleton, useToast, ToastContainer } from '../components/UIComponents'
+import { PageSkeleton, useToast, ToastContainer, ConfirmDialog } from '../components/UIComponents'
 import GroupedSelect from '../components/GroupedSelect'
 import SlidingTabs from '../components/SlidingTabs'
 import DatePicker   from '../components/DatePicker'
@@ -365,9 +365,16 @@ function DailyEntry({ subject, campusKey, schoolYear, user, students, onSaved })
   const [rows,    setRows]    = useState([])
   const [saving,  setSaving]  = useState(false)
   const [already, setAlready] = useState(false)
+  // The marks as last loaded or saved ("Unsaved changes" while the screen differs from them)
+  const [baseline, setBaseline] = useState('')
+  // After "All Present / All Absent": the marks before, so it can be undone
+  const [undo, setUndo] = useState(null)            // { rows, status } | null
+  // Changing the date with unsaved marks asks first: the date asked for
+  const [pendingDate, setPendingDate] = useState(null)
   const { toasts, addToast, removeToast } = useToast()
 
   const isCollege = subject.department === 'college'
+  const marksOf = (list) => JSON.stringify(list.map(r => [r.studentId, r.status]))
 
   const loadForDate = useCallback((d) => {
     const existing = getAttendanceByDate(
@@ -377,17 +384,21 @@ function DailyEntry({ subject, campusKey, schoolYear, user, students, onSaved })
     const existMap = Object.fromEntries(existing.map(r => [r.studentId, r]))
 
     setAlready(existing.length > 0)
-    setRows(students.map(stu => ({
+    const loaded = students.map(stu => ({
       studentId:   stu.id,
       studentName: stu.name,
       status:      existMap[stu.id]?.status ?? 'present',
       remarks:     existMap[stu.id]?.remarks ?? '',
-    })))
+    }))
+    setRows(loaded)
+    setBaseline(JSON.stringify(loaded.map(r => [r.studentId, r.status])))
+    setUndo(null)
   }, [subject.sectionId, subject.subjectId, isCollege, students])
 
   useEffect(() => { loadForDate(date) }, [date, loadForDate])
 
   const setStatus = (idx, status) => {
+    setUndo(null)
     setRows(prev => {
       const next = [...prev]
       next[idx] = { ...next[idx], status }
@@ -396,7 +407,22 @@ function DailyEntry({ subject, campusKey, schoolYear, user, students, onSaved })
   }
 
   const markAll = (status) => {
+    setUndo({ rows, status })
     setRows(prev => prev.map(r => ({ ...r, status })))
+  }
+  const undoMarkAll = () => {
+    if (!undo) return
+    setRows(undo.rows)
+    setUndo(null)
+  }
+
+  // Unsaved: the marks on screen differ from those loaded or saved. A day not recorded yet is
+  // never "finished" just because everyone starts as Present: it shows "Not saved yet".
+  const changed = rows.length > 0 && marksOf(rows) !== baseline
+  const requestDate = (d) => {
+    if (d === date) return
+    if (changed) setPendingDate(d)
+    else setDate(d)
   }
 
   const handleSave = () => {
@@ -419,6 +445,8 @@ function DailyEntry({ subject, campusKey, schoolYear, user, students, onSaved })
     saveBulkAttendance(records)
     setSaving(false)
     setAlready(true)
+    setBaseline(marksOf(rows))
+    setUndo(null)
     addToast(`Attendance saved for ${fmtShort(date)}.`, 'success')
     onSaved?.()
   }
@@ -433,13 +461,17 @@ function DailyEntry({ subject, campusKey, schoolYear, user, students, onSaved })
         <div>
           <DatePicker
             value={date}
-            onChange={setDate}
+            onChange={requestDate}
             label="Date"
           />
         </div>
-        {already && (
+        {already ? (
           <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--color-warning-light)] border border-[var(--color-warning-border)] text-xs text-[var(--color-warning-text)] self-end">
-            <Info size={12} /> Attendance already recorded. You can update it.
+            <Info size={12} aria-hidden="true" /> Attendance already recorded. You can update it.
+          </div>
+        ) : rows.length > 0 && (
+          <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--color-info-light)] border border-[var(--color-info-border)] text-xs text-[var(--color-info-text)] self-end">
+            <Info size={12} aria-hidden="true" /> Not saved yet. Everyone starts as Present: mark who is absent or late, then Save.
           </div>
         )}
         <div className="sm:ml-auto flex gap-2 self-end">
@@ -453,6 +485,17 @@ function DailyEntry({ subject, campusKey, schoolYear, user, students, onSaved })
           </button>
         </div>
       </div>
+
+      {/* Undo after "All Present / All Absent" */}
+      {undo && (
+        <div role="status" className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-subtle)] text-xs text-[var(--color-text-secondary)]">
+          <span>Everyone marked {undo.status === 'present' ? 'Present' : 'Absent'}.</span>
+          <button type="button" onClick={undoMarkAll}
+            className="inline-flex items-center gap-1.5 min-h-[2.25rem] px-3 rounded-lg font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-bg-muted)] transition">
+            <RotateCcw size={13} aria-hidden="true" /> Undo
+          </button>
+        </div>
+      )}
 
       {/* Stats chips */}
       <div className="flex gap-2 flex-wrap">
@@ -503,9 +546,13 @@ function DailyEntry({ subject, campusKey, schoolYear, user, students, onSaved })
       {/* Save bar */}
       {rows.length > 0 && (
         <div className="flex items-center justify-between card p-4">
-          <p className="text-xs text-[var(--color-text-muted)]">
-            {fmtDate(date)}
-          </p>
+          <div className="text-xs">
+            <p className="text-[var(--color-text-muted)]">{fmtDate(date)}</p>
+            <p aria-live="polite" className={`mt-0.5 font-semibold ${
+              !already ? 'text-[var(--color-info-text)]' : changed ? 'text-[var(--color-warning-text)]' : 'text-[var(--color-success-text)]'}`}>
+              {!already ? 'Not saved yet' : changed ? 'Unsaved changes' : 'Saved'}
+            </p>
+          </div>
           <button onClick={handleSave} disabled={saving}
             className="btn btn-primary gap-1.5 text-sm disabled:opacity-50">
             <Save size={14} />
@@ -513,6 +560,18 @@ function DailyEntry({ subject, campusKey, schoolYear, user, students, onSaved })
           </button>
         </div>
       )}
+
+      {/* Changing the date with unsaved marks */}
+      <ConfirmDialog
+        open={!!pendingDate}
+        danger
+        title="Change the date without saving?"
+        message={`Your marks for ${fmtShort(date)} are not saved yet. If you change the date, they will be lost.`}
+        confirmLabel="Change date"
+        cancelLabel="Keep editing"
+        onConfirm={() => { const d = pendingDate; setPendingDate(null); setDate(d) }}
+        onCancel={() => setPendingDate(null)}
+      />
 
       <ToastContainer toasts={toasts} removeToast={removeToast} />
     </div>

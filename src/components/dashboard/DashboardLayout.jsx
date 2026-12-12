@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import Sidebar from './Sidebar'
 import Header from './Header'
+import SessionTimeoutWarning from '../SessionTimeoutWarning'
 
 export default function DashboardLayout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -28,6 +29,9 @@ export default function DashboardLayout({ children }) {
           {children}
         </main>
       </div>
+
+      {/* "Still there?" one minute before the automatic sign-out */}
+      <SessionTimeoutWarning />
     </div>
   )
 }
