@@ -14,7 +14,7 @@ import { useCampusFilter } from '../context/CampusFilterContext'
 import { useAuth } from '../context/AuthContext'
 import GradeLevelsTab from '../components/settings/GradeLevelsTab'
 import SchoolYearTab from '../components/settings/SchoolYearTab'
-import { DEFAULT_DISCOUNTS, applyDiscountsCascading, FEE_STRUCTURE as DEFAULT_FEE_STRUCTURE, CUSTOM_FEE_ID_START, previewCollegeFee, getLoadStatus, ROLE_DEFINITIONS, CLEARANCE_DEPARTMENT_SCOPES, CLEARANCE_DUTY_ROLE_ACCESS, MODULE_DUTY_OPTIONS, getClearanceDutyOptions, getClearanceDepartments, getUserPermissions, getCustomRoles, getAllRoleDefinitions, ALL_PAGES, ALL_TABS as ALL_SETTINGS_TABS, DEFAULT_PERMISSIONS, DEFAULT_WEBSITE_CONTENT, DEFAULT_MINIMUM_PAYMENT, getDueDatePolicy, resolveDueDate, todayYMD, getExtensionPolicy, sanitizeExtensionPolicy, MAX_EXTENSION_QUICK_BUTTONS, MAX_EXTENSION_DAYS_SETTING, EXTENSION_OTHER_REASON } from '../config/appConfig'
+import { DEFAULT_DISCOUNTS, applyDiscountsCascading, FEE_STRUCTURE as DEFAULT_FEE_STRUCTURE, CUSTOM_FEE_ID_START, previewCollegeFee, getLoadStatus, ROLE_DEFINITIONS, CLEARANCE_DEPARTMENT_SCOPES, CLEARANCE_DUTY_ROLE_ACCESS, MODULE_DUTY_OPTIONS, getClearanceDutyOptions, getClearanceDepartments, getUserPermissions, getCustomRoles, getAllRoleDefinitions, ALL_PAGES, ALL_TABS as ALL_SETTINGS_TABS, DEFAULT_PERMISSIONS, DEFAULT_WEBSITE_CONTENT, DEFAULT_MINIMUM_PAYMENT, MINIMUM_PAYMENT_RULES, getMinimumPaymentRule, getDueDatePolicy, resolveDueDate, todayYMD, getExtensionPolicy, sanitizeExtensionPolicy, MAX_EXTENSION_QUICK_BUTTONS, MAX_EXTENSION_DAYS_SETTING, EXTENSION_OTHER_REASON } from '../config/appConfig'
 import GroupedSelect from '../components/GroupedSelect'
 import PromptDialog from '../components/PromptDialog'
 import SlidingTabs from '../components/SlidingTabs'
@@ -1561,6 +1561,8 @@ export default function Settings() {
     } catch { return String(DEFAULT_MINIMUM_PAYMENT) }
   })
   const [minPaymentError, setMinPaymentError] = useState('')
+  // Which payments the minimum applies to (campus-scoped): 'first' | 'every' | 'none'
+  const [minRule,         setMinRule]         = useState(() => getMinimumPaymentRule(settingsCampusName))
   // Payment due-date policy (campus-scoped): 'exam' = next exam on the school calendar, 'fixed' = one date
   const [duePolicy,       setDuePolicy]       = useState(() => getDueDatePolicy(settingsCampusName))
   const [dueError,        setDueError]        = useState('')
@@ -1590,6 +1592,7 @@ export default function Settings() {
     const n = Number(cfg.minimumPayment)
     setCashierName(cfg.cashierName || '')
     setMinPayment(String(Number.isFinite(n) && n > 0 ? n : DEFAULT_MINIMUM_PAYMENT))
+    setMinRule(getMinimumPaymentRule(settingsCampusName))
     setDuePolicy(getDueDatePolicy(settingsCampusName))
     setExtDraft(loadExtDraft(settingsCampusName))
     setDiscounts(cfg.discounts || DEFAULT_DISCOUNTS)
@@ -3063,11 +3066,17 @@ export default function Settings() {
 
               {/* Minimum payment */}
               <div className="bg-[var(--color-bg-subtle)] rounded-xl p-5">
-                <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-1">Minimum Payment (Down Payment)</h3>
+                <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-1">Minimum Payment</h3>
                 <p className="text-xs text-[var(--color-text-muted)] mb-3">
-                  The least amount accounting can accept when confirming an enrollment payment. Default is ₱{DEFAULT_MINIMUM_PAYMENT.toLocaleString()}.
-                  If a student's total is lower than this, the total is used instead.
+                  The least amount accounting can accept, and which payments it applies to. Default is ₱{DEFAULT_MINIMUM_PAYMENT.toLocaleString()} on the
+                  first payment (the enrollment down payment). If what is left to pay is lower, that amount is used instead.
                 </p>
+                <div className="mb-3">
+                  <label htmlFor="min-payment-rule" className="form-label">Minimum applies to</label>
+                  <GroupedSelect id="min-payment-rule" hideAll value={minRule}
+                    onChange={v => { setMinRule(v); setCashierSaved(false) }}
+                    options={MINIMUM_PAYMENT_RULES} />
+                </div>
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)] font-semibold text-sm">₱</span>
                   <input
@@ -3076,6 +3085,8 @@ export default function Settings() {
                     step="1"
                     inputMode="numeric"
                     value={minPayment}
+                    disabled={minRule === 'none'}
+                    aria-label="Minimum amount"
                     onChange={e => { setMinPayment(e.target.value); setMinPaymentError(''); setCashierSaved(false) }}
                     placeholder={String(DEFAULT_MINIMUM_PAYMENT)}
                     className={`w-full pl-7 pr-3 py-2.5 text-sm border rounded-xl bg-[var(--color-bg-card)] text-[var(--color-text-primary)] outline-none transition ${minPaymentError ? 'border-[var(--color-error)]' : 'border-[var(--color-border)] focus:ring-2 focus:ring-primary'}`}
@@ -3314,7 +3325,7 @@ export default function Settings() {
                 <button
                   onClick={() => {
                     try {
-                      const min = Number(minPayment)
+                      const min = minRule === 'none' ? Number(minPayment) || DEFAULT_MINIMUM_PAYMENT : Number(minPayment)
                       if (!Number.isFinite(min) || min <= 0) {
                         setMinPaymentError('Enter an amount greater than 0')
                         return
@@ -3355,6 +3366,7 @@ export default function Settings() {
                       saveCampusCfg(settingsCampusName, {
                         cashierName,
                         minimumPayment: Math.round(min * 100) / 100,
+                        minimumPaymentRule: minRule,
                         dueDatePolicy: {
                           mode:       duePolicy.mode === 'fixed' ? 'fixed' : 'exam',
                           offsetDays: Math.max(0, parseInt(duePolicy.offsetDays, 10) || 0),

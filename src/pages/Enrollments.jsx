@@ -3,7 +3,7 @@ import {
   Search, FileText, CheckCircle, XCircle, Clock, Eye,
   Download, User, ChevronRight, GraduationCap, MapPin,
   BookOpen, X, Filter, Users, TrendingUp, ChevronDown, ChevronUp, Globe, DollarSign, CreditCard,
-  Printer, Receipt, Percent, Tag, AlertCircle, Info, History, ArrowRight, Banknote, Phone, Mail,
+  Printer, Receipt, Percent, Tag, AlertCircle, History, ArrowRight, Banknote, Phone, Mail,
   CalendarDays, BadgeCheck, CircleDollarSign, Wallet, ClipboardList
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
@@ -11,7 +11,9 @@ import { exportToExcel, exportMultipleSheets } from '../utils/exportToExcel'
 import { useLocation } from 'react-router-dom'
 import { useToast, ToastContainer, ConfirmDialog, PageSkeleton, EmptyState, ModalPortal } from '../components/UIComponents'
 import { useAppConfig } from '../context/AppConfigContext'
-import { getMinimumPayment, computeDefaultDueDate, getFeeBreakdown, computeStudentBill, computeCollegeFee, getLoadStatus, DEFAULT_DISCOUNTS, getCampusScope } from '../config/appConfig'
+import { getMinimumPayment, getMinimumPaymentRule, computeDefaultDueDate, getFeeBreakdown, computeStudentBill, computeCollegeFee, getLoadStatus, DEFAULT_DISCOUNTS, getCampusScope } from '../config/appConfig'
+import PaymentEntryFields from '../components/payments/PaymentEntryFields'
+import { paymentProblems, minimumDue, parseAmount, generateOrNumber } from '../utils/paymentRules'
 import { printReceiptHtml } from '../utils/printReceipt'
 import { updateSubmissionStatus, ensureStudentIds, getSubmissionStudentId, placeApprovedLearner } from '../utils/enrollmentBridge'
 import { getLegacyMaxPerSection } from '../utils/subjectLoadBridge'
@@ -237,7 +239,7 @@ function ReceiptModal({ enrollment, paymentData, cashierName, schoolYear, onClos
     <div className="receipt-paper receipt-copy border border-[var(--color-border-strong)] rounded-xl p-5" style={{ fontFamily: 'Georgia, serif', fontSize: '13px' }}>
       {/* Header */}
       <div className="text-center mb-3 pb-3 border-b-2 border-double border-[var(--color-border-strong)]">
-        <p className="font-bold text-sm uppercase tracking-wide" style={{ color: 'var(--color-primary)' }}>{schoolName || 'School Name'}</p>
+        <p className="font-bold text-sm uppercase tracking-wide" style={{ color: 'var(--color-text-primary)' }}>{schoolName || 'School Name'}</p>
         <p className="text-xs text-[var(--color-text-muted)]">{campus}</p>
         <p className="text-xs text-[var(--color-text-muted)]">School Year {schoolYear}</p>
         <div className="mt-2 inline-block border border-[var(--color-border-strong)] px-3 py-0.5 rounded text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
@@ -326,8 +328,8 @@ function ReceiptModal({ enrollment, paymentData, cashierName, schoolYear, onClos
           <span className="font-mono">{php(totalFee)}</span>
         </div>
         <div className="flex justify-between font-bold text-sm border-t border-[var(--color-border)] pt-1 mt-1">
-          <span style={{ color: 'var(--color-primary)' }}>Amount Received:</span>
-          <span className="font-mono" style={{ color: 'var(--color-primary)' }}>{php(amtPaid)}</span>
+          <span style={{ color: 'var(--color-text-primary)' }}>Amount Received:</span>
+          <span className="font-mono" style={{ color: 'var(--color-text-primary)' }}>{php(amtPaid)}</span>
         </div>
         <div className="flex justify-between">
           <span className="text-[var(--color-text-muted)]">Remaining Balance:</span>
@@ -716,7 +718,7 @@ function FeeAssessmentModal({ enrollment, campusDiscounts, feeStructure, onConfi
 
   const [amountPaid, setAmountPaid] = useState('')
   const [payMethod,  setPayMethod]  = useState('Cash')
-  const [orNumber,   setOrNumber]   = useState(`OR-${new Date().getFullYear().toString().slice(-2)}${String(new Date().getMonth()+1).padStart(2,'0')}-${Math.floor(Math.random()*9000+1000)}`)
+  const [orNumber,   setOrNumber]   = useState(() => generateOrNumber('OR'))
   const [notes,      setNotes]      = useState('')
   const [errors,     setErrors]     = useState({})
 
@@ -771,23 +773,24 @@ function FeeAssessmentModal({ enrollment, campusDiscounts, feeStructure, onConfi
     }
   })()
 
-  const balance    = bill ? bill.grandTotal - (parseFloat(amountPaid)||0) : 0
-  // Minimum down payment is configurable per campus (Settings → Receipt & Payment,
-  // default ₱500). It is NOT the enrollment fee, and is capped at the grand total
-  // so a fully-discounted / small bill can still be settled.
-  const configuredMin = getMinimumPayment(campusName)
-  const minPayment    = bill ? Math.min(configuredMin, bill.grandTotal || configuredMin) : configuredMin
+  const paidNow    = parseAmount(amountPaid)
+  // Minimum down payment: per campus (Settings → Receipt & Payment, default ₱500), and the
+  // campus decides which payments it applies to. It is NOT the enrollment fee, and never goes
+  // above the grand total, so a fully-discounted or small bill can still be settled.
+  const minPayment = minimumDue({
+    minimum: getMinimumPayment(campusName),
+    rule: getMinimumPaymentRule(campusName),
+    isFirstPayment: true,                       // this form records the first payment
+    balance: bill ? bill.grandTotal : undefined,
+  })
 
   const validate = () => {
-    const errs = {}
-    const paid = parseFloat(amountPaid)
-    if (!amountPaid || paid <= 0) errs.amount = 'Enter a valid amount'
-    else if (bill && paid < minPayment - 0.01)
-      errs.amount = `Minimum payment is ${php(minPayment)}`
-    else if (bill && paid > bill.grandTotal + 0.01)
-      errs.amount = `Cannot exceed grand total ${php(bill.grandTotal)}`
-    if (!orNumber.trim()) errs.or = 'OR number is required'
-    else if (isOrNumberUsed(orNumber)) errs.or = 'This OR number is already used on another payment'
+    // The same checks and messages as Payments → Record Payment (utils/paymentRules.js)
+    const errs = paymentProblems({
+      amount: amountPaid, minimumDue: minPayment,
+      balance: bill ? bill.grandTotal : undefined, balanceLabel: 'grand total',
+      orNumber, orUsed: !!orNumber.trim() && isOrNumberUsed(orNumber),
+    })
     setErrors(errs)
     return Object.keys(errs).length === 0
   }
@@ -797,8 +800,8 @@ function FeeAssessmentModal({ enrollment, campusDiscounts, feeStructure, onConfi
     onConfirm({
       feeBreakdown:      bill,
       totalFee:          bill?.grandTotal || 0,
-      amountPaid:        parseFloat(amountPaid),
-      balance:           Math.max(0, (bill?.grandTotal||0) - parseFloat(amountPaid)),
+      amountPaid:        paidNow,
+      balance:           Math.max(0, (bill?.grandTotal||0) - paidNow),
       paymentMethod:     payMethod,
       orNumber:          orNumber.trim(),
       notes:             notes.trim(),
@@ -815,8 +818,6 @@ function FeeAssessmentModal({ enrollment, campusDiscounts, feeStructure, onConfi
   const boxWarn  = 'rounded-xl border border-[var(--color-warning-border)] bg-[var(--color-warning-light)]'
   const field    = 'w-full px-3 py-2.5 text-sm rounded-xl border bg-[var(--color-bg-subtle)] text-[var(--color-text-primary)] outline-none transition'
   const fieldOk  = 'border-[var(--color-border)] focus:border-[var(--color-primary-readable)] focus:ring-2 focus:ring-primary/20'
-  const fieldErr = 'border-[var(--color-error)] focus:ring-2 focus:ring-[var(--color-error-border)]'
-  const chip     = 'text-xs px-2.5 py-1 rounded-lg border transition font-medium'
 
   return (
     <ModalPortal>
@@ -980,96 +981,18 @@ function FeeAssessmentModal({ enrollment, campusDiscounts, feeStructure, onConfi
           <div className="space-y-3">
             <h3 className="text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wide">Payment Details</h3>
 
-            {/* Amount */}
-            <div>
-              <label className="form-label">
-                Amount Paid Now <span className="text-[var(--color-error-text)]">*</span>
-                {bill && <span className="ml-1 font-normal text-[var(--color-text-muted)]">(grand total: {php(bill.grandTotal)})</span>}
-              </label>
-              <div className={`flex items-center gap-1.5 mb-2 text-xs text-[var(--color-warning-text)] ${boxWarn} px-3 py-2`}>
-                <Info className="w-3.5 h-3.5 flex-shrink-0"/>
-                <span>Minimum payment: <strong>{php(minPayment)}</strong> — whatever is paid now is deducted from the grand total</span>
-              </div>
-              <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-muted)] font-semibold text-sm">₱</span>
-                <input type="number" min="1" value={amountPaid}
-                  onChange={e => setAmountPaid(e.target.value)}
-                  placeholder="Enter amount"
-                  className={`${field} pl-7 pr-4 ${errors.amount ? fieldErr : fieldOk}`}
-                />
-              </div>
-              {errors.amount && <p className="text-xs text-[var(--color-error-text)] mt-1">{errors.amount}</p>}
-              {/* Quick amount buttons */}
-              <div className="flex gap-2 mt-2 flex-wrap">
-                <button onClick={() => setAmountPaid(String(minPayment))}
-                  className={`${chip} bg-[var(--color-warning-light)] text-[var(--color-warning-text)] border-[var(--color-warning-border)] hover:bg-[var(--color-warning)] hover:text-[var(--color-text-inverse)] hover:border-[var(--color-warning)]`}>
-                  Min ₱{minPayment.toLocaleString()}
-                </button>
-                {[500,1000,2000,5000]
-                  .filter(v => v > minPayment && (!bill || v < bill.grandTotal))
-                  .map(v => (
-                  <button key={v} onClick={() => setAmountPaid(String(v))}
-                    className={`${chip} bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:bg-[var(--color-action)] hover:text-[var(--color-action-contrast)] hover:border-[var(--color-action)]`}>
-                    ₱{v.toLocaleString()}
-                  </button>
-                ))}
-                {bill && (
-                  <button onClick={() => setAmountPaid(String(bill.grandTotal))}
-                    className={`${chip} bg-[var(--color-success-light)] text-[var(--color-success-text)] border-[var(--color-success-border)] hover:bg-[var(--color-success)] hover:text-[var(--color-text-inverse)] hover:border-[var(--color-success)]`}>
-                    Full ₱{bill.grandTotal.toLocaleString()}
-                  </button>
-                )}
-              </div>
-              {/* Live balance */}
-              {bill && amountPaid && parseFloat(amountPaid) > 0 && (
-                <div className="mt-2 flex justify-between text-xs">
-                  <span className="text-[var(--color-text-muted)]">Remaining balance after this payment:</span>
-                  <span className={`font-mono font-semibold ${balance > 0 ? 'text-[var(--color-warning-text)]' : 'text-[var(--color-success-text)]'}`}>
-                    {balance > 0 ? php(balance) : 'Fully paid ✓'}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            {/* Payment method */}
-            <div>
-              <label className="form-label">Payment Method</label>
-              <div className="flex gap-2">
-                {['Cash','Bank Transfer'].map(m => (
-                  <button key={m} onClick={() => setPayMethod(m)}
-                    className={`flex-1 py-2.5 text-sm font-semibold rounded-xl border transition
-                      ${payMethod === m ? 'is-selected' : 'bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)] border-[var(--color-border)] hover:border-[var(--color-primary-readable)]'}`}>
-                    {m === 'Cash' ? '💵' : '🏦'} {m}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* OR number */}
-            <div>
-              <label className="form-label">
-                OR Number <span className="text-[var(--color-error-text)]">*</span>
-              </label>
-              <div className="flex gap-2">
-                <input type="text" value={orNumber} onChange={e => setOrNumber(e.target.value)}
-                  className={`${field} flex-1 font-mono ${errors.or ? fieldErr : fieldOk}`}
-                />
-                <button onClick={() => setOrNumber(`OR-${new Date().getFullYear().toString().slice(-2)}${String(new Date().getMonth()+1).padStart(2,'0')}-${Math.floor(Math.random()*9000+1000)}`)}
-                  className="px-3 py-2.5 text-xs bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)] rounded-xl border border-[var(--color-border)] hover:border-[var(--color-border-strong)] transition font-medium whitespace-nowrap">
-                  Generate
-                </button>
-              </div>
-              {errors.or && <p className="text-xs text-[var(--color-error-text)] mt-1">{errors.or}</p>}
-            </div>
-
-            {/* Notes */}
-            <div>
-              <label className="form-label">Notes (optional)</label>
-              <input type="text" value={notes} onChange={e => setNotes(e.target.value)}
-                placeholder="e.g. Down payment, Monthly installment — March..."
-                className={`${field} ${fieldOk}`}
-              />
-            </div>
+            {/* Amount, method, OR number, notes: shared with Payments → Record Payment */}
+            <PaymentEntryFields
+              amount={amountPaid} onAmountChange={setAmountPaid}
+              method={payMethod} onMethodChange={setPayMethod}
+              orNumber={orNumber} onOrNumberChange={setOrNumber}
+              notes={notes} onNotesChange={setNotes}
+              errors={errors}
+              minimumDue={minPayment}
+              balance={bill ? bill.grandTotal : undefined}
+              balanceLabel="grand total"
+              amountNote="Whatever is paid now is deducted from the grand total."
+            />
           </div>
         </div>
 

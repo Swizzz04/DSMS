@@ -40,6 +40,7 @@ import { orderBySex, sexGroupRows } from '../utils/studentOrder'
 import { exportEClassRecord } from '../utils/exportEClassRecord'
 import { recordINC } from '../utils/incCompletionBridge'
 import { getSectionRoster } from '../utils/rosterBridge'
+import { scoreProblem, storedScore, gridScoreProblems } from '../utils/scoreCheck'
 
 // ── localStorage keys ──────────────────────────────────────────
 const ACTIVITIES_KEY   = 'almirene_grade_activities'
@@ -416,13 +417,22 @@ export default function EClassRecord() {
     setShowActivitySetup(false)
   }
 
+  // ── Grid keys: Enter moves down the column (Shift+Enter up), like a spreadsheet ──
+  const moveScoreFocus = (e, col, rowIdx) => {
+    if (e.key !== 'Enter') return
+    e.preventDefault()
+    const target = tableRef.current?.querySelector(`input[data-score-col="${col}"][data-score-row="${rowIdx + (e.shiftKey ? -1 : 1)}"]:not(:disabled)`)
+    if (target) { target.focus(); target.select() }
+  }
+
   // ── Update Basic Ed score (auto-saves) ─────────────────────
   const updateScore = (studentIdx, component, actIdx, value) => {
     setStudentGrades(prev => {
       const updated = [...prev]
       const row     = { ...updated[studentIdx] }
       const scores  = [...row.scores[component]]
-      scores[actIdx] = value === '' ? '' : Number(value) || 0
+      // Kept as typed until it is a clean number ('7.' while typing 7.5); a wrong entry stays visible in red
+      scores[actIdx] = storedScore(value)
       row.scores = { ...row.scores, [component]: scores }
       // The grade itself is worked out at render time (computeRowGrade), quarterly or trimester.
       updated[studentIdx] = row
@@ -542,6 +552,11 @@ export default function EClassRecord() {
 
   // ── Basic Ed submit ────────────────────────────────────────
   const handleSubmit = () => {
+    if (scoreProblems.length) {
+      setShowSubmitConfirm(false)
+      addToast(`Fix the ${scoreProblems.length} score${scoreProblems.length === 1 ? '' : 's'} marked in red before submitting.`, 'error')
+      return
+    }
     handleSaveDraft()
     const count = submitGrades(user?.id, selectedSubject.subjectId, selectedSubject.sectionId, gradingPeriod, currentSY)
     setShowSubmitConfirm(false)
@@ -631,6 +646,8 @@ export default function EClassRecord() {
   // ── Computed stats ─────────────────────────────────────────
   const filledCount   = studentGrades.filter(r => Object.values(r.scores || {}).some(arr => (arr || []).some(v => v !== ''))).length
   const computedCount = studentGrades.filter(r => computeRowGrade(r)).length
+  // Scores above the activity's highest possible score, below 0, or not a number: Submit waits for these
+  const scoreProblems = gridScoreProblems(studentGrades, entryColumns, activities)
   const draftCount    = studentGrades.filter(r => r.status === 'draft' && Object.values(r.scores || {}).some(arr => (arr || []).some(v => v !== ''))).length
 
   const collegeFilledCount  = collegeRows.filter(r => Object.values(r.scores || {}).some(v => v !== '') || r.specialGrade).length
@@ -967,6 +984,15 @@ export default function EClassRecord() {
               </div>
             ) : (
               <div className="min-w-0 card overflow-hidden" ref={tableRef}>
+                {scoreProblems.length > 0 && (
+                  <div role="alert" className="flex items-start gap-2 px-4 py-2.5 border-b border-[var(--color-error-border)] bg-[var(--color-error-light)] text-xs text-[var(--color-error-text)]">
+                    <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      <strong>{scoreProblems.length} score{scoreProblems.length === 1 ? ' is' : 's are'} out of range.</strong>{' '}
+                      Fix the cells marked in red (above the highest possible score, below 0, or not a number) before submitting.
+                    </span>
+                  </div>
+                )}
                 <div className="overflow-x-auto">
                   <table className="w-full text-xs" style={{ minWidth: `${300 + (totalColCount + entryColumns.length * 3 + 4) * 60}px` }}>
                     <thead>
@@ -1044,13 +1070,26 @@ export default function EClassRecord() {
                             <td className="px-2 py-1 font-medium text-[var(--color-text-primary)] whitespace-nowrap sticky left-8 bg-[var(--color-bg-card)] z-10" style={{ minWidth: 180 }}>{row.studentName}</td>
                             {entryColumns.map((c, ci) => (
                               <Fragment key={c.key}>
-                                {(row.scores[c.key] || []).map((v, i) => (
+                                {(row.scores[c.key] || []).map((v, i) => {
+                                  const act = activities[c.key]?.[i]
+                                  const problem = scoreProblem(v, act?.maxScore)
+                                  return (
                                   <td key={`${c.key}${i}`} className={`px-0.5 py-0.5 ${ci > 0 && i === 0 ? 'border-l border-[color-mix(in_srgb,var(--color-border)_30%,transparent)]' : ''}`}>
-                                    <input type="number" min={0} max={activities[c.key]?.[i]?.maxScore || 999} value={v} disabled={isLocked}
+                                    {/* Text box, not a number box: scrolling over it or pressing arrows no longer changes the score */}
+                                    <input type="text" inputMode="decimal" autoComplete="off" value={v} disabled={isLocked}
+                                      data-score-col={`${c.key}:${i}`} data-score-row={idx}
+                                      aria-label={`${act?.name || `${c.label || c.key} ${i + 1}`}, ${row.studentName}${problem ? `: ${problem}` : ''}`}
+                                      aria-invalid={problem ? true : undefined}
+                                      title={problem || undefined}
                                       onChange={e => updateScore(idx, c.key, i, e.target.value)}
-                                      className="w-12 px-1 py-1 text-center border border-[var(--color-border)] rounded bg-[var(--color-bg-card)] text-[var(--color-text-primary)] outline-none focus:ring-1 focus:ring-primary transition disabled:opacity-40 text-xs" />
+                                      onKeyDown={e => moveScoreFocus(e, `${c.key}:${i}`, idx)}
+                                      className={`w-12 px-1 py-1 text-center border rounded text-[var(--color-text-primary)] outline-none focus:ring-1 focus:ring-primary transition disabled:opacity-40 text-xs ${
+                                        problem
+                                          ? 'border-[var(--color-error)] bg-[var(--color-error-light)] font-semibold'
+                                          : 'border-[var(--color-border)] bg-[var(--color-bg-card)]'}`} />
                                   </td>
-                                ))}
+                                  )
+                                })}
                                 <td className="px-1 py-1 text-center font-medium text-[var(--color-text-secondary)]">{compStats[c.key].sum || ''}</td>
                                 <td className="px-1 py-1 text-center text-[var(--color-text-muted)]">{(row.scores[c.key] || []).some(v => v !== '') ? compStats[c.key].ps.toFixed(2) : ''}</td>
                                 <td className="px-1 py-1 text-center text-[var(--color-text-muted)]">{row.computed && compStats[c.key].ws != null ? compStats[c.key].ws.toFixed(2) : ''}</td>
@@ -1088,7 +1127,8 @@ export default function EClassRecord() {
                     className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium border border-[var(--color-border)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition text-[var(--color-text-secondary)] disabled:opacity-50">
                     <Save className="w-4 h-4" /> Save Draft
                   </button>
-                  <button onClick={() => setShowSubmitConfirm(true)} disabled={!subjectArea || draftCount === 0}
+                  <button onClick={() => setShowSubmitConfirm(true)} disabled={!subjectArea || draftCount === 0 || scoreProblems.length > 0}
+                    title={scoreProblems.length ? 'Fix the scores marked in red first' : undefined}
                     className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold bg-[var(--color-action)] text-[var(--color-action-contrast)] rounded-lg hover:bg-[var(--color-action-hover)] transition disabled:opacity-50">
                     <Send className="w-4 h-4" /> Submit
                   </button>
