@@ -33,6 +33,7 @@ import { SF_TEMPLATE_FILLABLE } from '../config/sfTemplateMappings'
 import SfTemplateMapper from '../components/settings/SfTemplateMapper'
 import { CUSTOM_FORM_KINDS, LIST_LAYOUTS, REPLACEABLE_FORMS, RESERVED_FORM_IDS, normaliseCustomForm, describeCustomForm, customMappingFields, mappingMatchesForm } from '../config/customForms'
 import { getWebsiteSubmissions } from '../utils/enrollmentBridge'
+import { markUnsaved, clearUnsaved, clearUnsavedStartingWith } from '../utils/unsavedWork'
 import { resolveSettingsCampus, picksCampusInHeader, canEditFees, canResetFees } from '../utils/settingsCampus'
 import { frameworksInUse, changedLockedFrameworks } from '../utils/schoolYearLock'
 import WorkflowConfigTab from '../components/settings/WorkflowConfigTab'
@@ -1080,6 +1081,9 @@ function FeeStructureTab({ fees, setFees, campuses, campusName, canEdit, canRese
   )
 }
 
+// Names of the Settings tabs that can hold unsaved edits, as the sign-out warning shows them
+const UNSAVED_TAB_LABELS = { users: 'Users', schoolInfo: 'School Info', receipt: 'Receipt & Payment', fees: 'Fee Structure', grades: 'Grade Levels' }
+
 export default function Settings() {
   const { user, staySignedIn } = useAuth()
   // A dashboard card can ask for a tab: navigate('/settings', { state: { tab: 'users' } })
@@ -1465,7 +1469,13 @@ export default function Settings() {
   // edits away, so coming back shows what is saved. (The app uses BrowserRouter, where React
   // Router's useBlocker is not available, so in-app links are caught here instead.)
   const dirtyTabsRef = useRef({})
-  const reportDirty = useCallback((tab, dirty) => { dirtyTabsRef.current = { ...dirtyTabsRef.current, [tab]: !!dirty } }, [])
+  // Unsaved tabs are also listed for the sign-out warning ("Settings → Fee Structure has changes…")
+  const reportDirty = useCallback((tab, dirty) => {
+    dirtyTabsRef.current = { ...dirtyTabsRef.current, [tab]: !!dirty }
+    if (dirty) markUnsaved(`settings:${tab}`, `Settings → ${UNSAVED_TAB_LABELS[tab] || tab}`)
+    else clearUnsaved(`settings:${tab}`)
+  }, [])
+  useEffect(() => () => clearUnsavedStartingWith('settings:'), [])
   const dirtyTab = () => Object.keys(dirtyTabsRef.current).find(t => dirtyTabsRef.current[t]) || null
   const [leaveAsk, setLeaveAsk] = useState(null)       // { tab, go } while asking
   const discardTab = (tab) => {
@@ -1475,6 +1485,7 @@ export default function Settings() {
     if (tab === 'receipt')    reloadCampusSettings()
     // 'grades': Grade Levels keeps its own draft, which goes when the tab closes
     dirtyTabsRef.current = { ...dirtyTabsRef.current, [tab]: false }
+    clearUnsaved(`settings:${tab}`)
   }
   const askBeforeLeaving = (go) => {
     const tab = dirtyTab()
