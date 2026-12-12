@@ -19,7 +19,7 @@
  */
 
 import { useState, useEffect, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, Link } from 'react-router-dom'
 import {
   Download, Users, FileText, GraduationCap,
   MapPin, BookOpen, Clock, CheckCircle, DollarSign,
@@ -34,7 +34,8 @@ import {
   PointElement, LineElement,
   Title, Tooltip, Legend
 } from 'chart.js'
-import { getSubmissionDueDate, getPaymentStatus, getCampusScope } from '../config/appConfig'
+import { getSubmissionDueDate, getPaymentStatus, getCampusScope, getUserPermissions } from '../config/appConfig'
+import TeacherToday from '../components/dashboard/TeacherToday'
 import { useAuth } from '../context/AuthContext'
 import { useCampusFilter } from '../context/CampusFilterContext'
 import { useAppConfig } from '../context/AppConfigContext'
@@ -62,6 +63,21 @@ function loadSubmissions() {
 // ─────────────────────────────────────────────────────────────────
 // MAIN DASHBOARD EXPORT
 // ─────────────────────────────────────────────────────────────────
+/**
+ * A stat card that opens its page, with the filter already set (e.g. /enrollments?status=pending).
+ * Stays a plain card for a role that can't open that page, so nobody is sent to Access Denied.
+ */
+function CardLink({ to, page, className = '', style, children }) {
+  const { user } = useAuth()
+  const allowed = (getUserPermissions(user)?.pages || []).includes(page)
+  if (!allowed) return <div className={className} style={style}>{children}</div>
+  return (
+    <Link to={to} className={`${className} block text-left hover:shadow-md transition focus-ring`} style={style}>
+      {children}
+    </Link>
+  )
+}
+
 export default function Dashboard() {
   const { user } = useAuth()
   // In-app navigation (no full reload), so the header campus pick and other state are kept
@@ -419,6 +435,13 @@ export default function Dashboard() {
           <p className="text-body text-[var(--color-text-muted)] mt-1">Teacher Portal · {user.campus}</p>
         </div>
 
+        {/* Today: each class and whether its attendance is marked yet */}
+        <TeacherToday
+          campusKey={user.campusKey || activeCampuses?.find(c => c.name === user.campus)?.key || ''}
+          schoolYear={currentSchoolYear}
+          user={user}
+        />
+
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 stagger">
           <button onClick={() => navigate('/students')} className="stat-card text-left animate-fade-in hover:shadow-md transition">
@@ -559,41 +582,41 @@ export default function Dashboard() {
 
         {/* Grand totals */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 stagger">
-          <div className="stat-card animate-fade-in" style={{ borderLeftColor: 'var(--color-info)' }}>
+          <CardLink to="/students" page="students" className="stat-card animate-fade-in" style={{ borderLeftColor: 'var(--color-info)' }}>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-[var(--color-text-muted)]">Total Students</span>
               <Users className="w-5 h-5 text-[var(--color-info-text)]" />
             </div>
             <p className="text-2xl font-bold text-[var(--color-text-primary)]">{stuTotal}</p>
             <p className="text-xs text-[var(--color-text-muted)] mt-1">Across {campusStats.length} campuses</p>
-          </div>
+          </CardLink>
 
-          <div className="stat-card animate-fade-in" style={{ borderLeftColor: 'var(--color-success)' }}>
+          <CardLink to="/payments" page="payments" className="stat-card animate-fade-in" style={{ borderLeftColor: 'var(--color-success)' }}>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-[var(--color-text-muted)]">Total Income</span>
               <DollarSign className="w-5 h-5 text-[var(--color-success-text)]" />
             </div>
             <p className="text-2xl font-bold text-[var(--color-text-primary)]">{php(payRevenue)}</p>
             <p className="text-xs text-[var(--color-text-muted)] mt-1">Collection rate: {collectionRate}%</p>
-          </div>
+          </CardLink>
 
-          <div className="stat-card animate-fade-in" style={{ borderLeftColor: 'var(--color-primary-readable)' }}>
+          <CardLink to="/enrollments" page="enrollments" className="stat-card animate-fade-in" style={{ borderLeftColor: 'var(--color-primary-readable)' }}>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-[var(--color-text-muted)]">Total Enrollments</span>
               <FileText className="w-5 h-5 text-[var(--color-primary-readable)]" />
             </div>
             <p className="text-2xl font-bold text-[var(--color-text-primary)]">{enrTotal}</p>
             <p className="text-xs text-[var(--color-text-muted)] mt-1">This school year</p>
-          </div>
+          </CardLink>
 
-          <div className="stat-card animate-fade-in" style={{ borderLeftColor: 'var(--color-secondary-readable)' }}>
+          <CardLink to="/payments?status=balance" page="payments" className="stat-card animate-fade-in" style={{ borderLeftColor: 'var(--color-secondary-readable)' }}>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-medium text-[var(--color-text-muted)]">Outstanding Balance</span>
               <AlertCircle className="w-5 h-5 text-[var(--color-warning-text)]" />
             </div>
             <p className="text-2xl font-bold text-[var(--color-text-primary)]">{php(payOutstanding)}</p>
             <p className="text-xs text-[var(--color-text-muted)] mt-1">Uncollected</p>
-          </div>
+          </CardLink>
         </div>
 
         {/* Per-campus summary cards */}
@@ -685,7 +708,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-3 stagger">
 
         {/* Total Students */}
-        <div className="stat-card animate-fade-in" style={{ borderLeftColor: 'var(--color-info)' }}>
+        <CardLink to="/students" page="students" className="stat-card animate-fade-in" style={{ borderLeftColor: 'var(--color-info)' }}>
           <div className="flex items-center justify-between mb-2">
             <p className="text-caption font-semibold text-[var(--color-text-muted)] uppercase tracking-wide">
               Total Students
@@ -696,10 +719,10 @@ export default function Dashboard() {
             {stuTotal.toLocaleString()}
           </p>
           <p className="text-caption text-[var(--color-text-muted)] mt-1">{campusLabel}</p>
-        </div>
+        </CardLink>
 
         {/* Total Enrollments */}
-        <div className="stat-card animate-fade-in" style={{ borderLeftColor: 'var(--color-primary-readable)' }}>
+        <CardLink to="/enrollments" page="enrollments" className="stat-card animate-fade-in" style={{ borderLeftColor: 'var(--color-primary-readable)' }}>
           <div className="flex items-center justify-between mb-2">
             <p className="text-caption font-semibold text-[var(--color-text-muted)] uppercase tracking-wide">
               Total Enrollments
@@ -713,10 +736,10 @@ export default function Dashboard() {
             {enrPending > 0 ? `${enrPending} awaiting payment` : 'No pending'}
             {enrPaymentReceived > 0 ? ` · ${enrPaymentReceived} ready` : ''}
           </p>
-        </div>
+        </CardLink>
 
         {/* Total Revenue */}
-        <div className="stat-card animate-fade-in" style={{ borderLeftColor: 'var(--color-success)' }}>
+        <CardLink to="/payments" page="payments" className="stat-card animate-fade-in" style={{ borderLeftColor: 'var(--color-success)' }}>
           <div className="flex items-center justify-between mb-2">
             <p className="text-caption font-semibold text-[var(--color-text-muted)] uppercase tracking-wide">
               Total Revenue
@@ -729,10 +752,10 @@ export default function Dashboard() {
           <p className="text-caption text-[var(--color-text-muted)] mt-1">
             {collectionRate}% collection rate
           </p>
-        </div>
+        </CardLink>
 
         {/* Outstanding */}
-        <div
+        <CardLink to="/payments?status=balance" page="payments"
           className="stat-card animate-fade-in"
           style={{ borderLeftColor: payOverdue > 0 ? 'var(--color-error)' : 'var(--color-border-strong)' }}
         >
@@ -750,10 +773,10 @@ export default function Dashboard() {
               ? `${payWithBalance} account${payWithBalance === 1 ? '' : 's'} with a balance`
               : 'All accounts paid'}
           </p>
-        </div>
+        </CardLink>
 
         {/* Overdue Accounts */}
-        <div
+        <CardLink to="/payments?status=overdue" page="payments"
           className="stat-card animate-fade-in col-span-2 lg:col-span-4 xl:col-span-1"
           style={{ borderLeftColor: payOverdue > 0 ? 'var(--color-error)' : 'var(--color-success)' }}
         >
@@ -769,7 +792,7 @@ export default function Dashboard() {
           <p className="text-caption text-[var(--color-text-muted)] mt-1">
             {payOverdue > 0 ? `${php(payOverdueAmt)} past due` : 'Nothing past due'}
           </p>
-        </div>
+        </CardLink>
 
       </div>
 
@@ -1140,7 +1163,7 @@ function RegistrarDashboard({ user, currentSchoolYear, isBasicReg }) {
       {/* Stat cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 stagger">
 
-        <div className="stat-card animate-fade-in" style={{ borderLeftColor: borderLeft }}>
+        <CardLink to="/students" page="students" className="stat-card animate-fade-in" style={{ borderLeftColor: borderLeft }}>
           <div className="flex items-center justify-between mb-2">
             <p className="text-caption font-semibold text-[var(--color-text-muted)] uppercase tracking-wide">
               Total Students
@@ -1149,9 +1172,9 @@ function RegistrarDashboard({ user, currentSchoolYear, isBasicReg }) {
           </div>
           <p className="text-2xl font-bold text-[var(--color-text-primary)]">{students.length}</p>
           <p className="text-caption text-[var(--color-text-muted)] mt-1">Approved enrollments</p>
-        </div>
+        </CardLink>
 
-        <div className="stat-card animate-fade-in" style={{ borderLeftColor: 'var(--color-warning)' }}>
+        <CardLink to="/enrollments?status=pending" page="enrollments" className="stat-card animate-fade-in" style={{ borderLeftColor: 'var(--color-warning)' }}>
           <div className="flex items-center justify-between mb-2">
             <p className="text-caption font-semibold text-[var(--color-text-muted)] uppercase tracking-wide">
               Awaiting Payment
@@ -1160,9 +1183,9 @@ function RegistrarDashboard({ user, currentSchoolYear, isBasicReg }) {
           </div>
           <p className="text-2xl font-bold text-[var(--color-text-primary)]">{stats.pending}</p>
           <p className="text-caption text-[var(--color-text-muted)] mt-1">{pct(stats.pending)}% of total</p>
-        </div>
+        </CardLink>
 
-        <div className="stat-card animate-fade-in" style={{ borderLeftColor: 'var(--color-info)' }}>
+        <CardLink to="/enrollments?status=payment_received" page="enrollments" className="stat-card animate-fade-in" style={{ borderLeftColor: 'var(--color-info)' }}>
           <div className="flex items-center justify-between mb-2">
             <p className="text-caption font-semibold text-[var(--color-text-muted)] uppercase tracking-wide">
               Payment Received
@@ -1171,9 +1194,9 @@ function RegistrarDashboard({ user, currentSchoolYear, isBasicReg }) {
           </div>
           <p className="text-2xl font-bold text-[var(--color-text-primary)]">{stats.payment_received}</p>
           <p className="text-caption text-[var(--color-text-muted)] mt-1">Ready for approval</p>
-        </div>
+        </CardLink>
 
-        <div className="stat-card animate-fade-in" style={{ borderLeftColor: 'var(--color-success)' }}>
+        <CardLink to="/enrollments?status=approved" page="enrollments" className="stat-card animate-fade-in" style={{ borderLeftColor: 'var(--color-success)' }}>
           <div className="flex items-center justify-between mb-2">
             <p className="text-caption font-semibold text-[var(--color-text-muted)] uppercase tracking-wide">
               Approved
@@ -1182,7 +1205,7 @@ function RegistrarDashboard({ user, currentSchoolYear, isBasicReg }) {
           </div>
           <p className="text-2xl font-bold text-[var(--color-text-primary)]">{stats.approved}</p>
           <p className="text-caption text-[var(--color-text-muted)] mt-1">{pct(stats.approved)}% approval rate</p>
-        </div>
+        </CardLink>
 
       </div>
 

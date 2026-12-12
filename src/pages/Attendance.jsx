@@ -30,6 +30,8 @@ import SlidingTabs from '../components/SlidingTabs'
 import DatePicker   from '../components/DatePicker'
 import { SortTh, Pager, useTablePaging } from '../components/DataTable'
 import { getSectionRoster } from '../utils/rosterBridge'
+import { getTeacherClasses } from '../utils/subjectLoadBridge'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { markUnsaved, clearUnsaved, confirmLeave } from '../utils/unsavedWork'
 import useLeaveGuard from '../hooks/useLeaveGuard'
 import {
@@ -618,60 +620,19 @@ export default function Attendance() {
 
   useEffect(() => { const t = setTimeout(() => setLoading(false), 150); return () => clearTimeout(t) }, [])
 
-  // Load teacher's subject loads (same pattern as Eclassrecord)
-  const subjectLoads = (() => {
-    try {
-      const raw      = localStorage.getItem('almirene_subject_loads')
-      if (!raw) return []
-      const all      = JSON.parse(raw)
-      const campData = all[campusKey]
-      if (!campData) return []
-      const syData   = campData[schoolYear]
-      if (!syData) return []
+  // The teacher's classes (subjectLoadBridge.js; the dashboard's Today list reads the same)
+  const subjectLoads = getTeacherClasses({ campusKey, schoolYear, user })
 
-      const loads = []
-
-      // Basic Ed loads
-      ;(syData.basicEdLoads || []).forEach(load => {
-        if (load.teacherId !== user?.id && load.teacherName !== user?.name) return
-        const sections = syData.basicEdSections?.[load.gradeLevel] || []
-        sections.forEach(sec => {
-          loads.push({
-            subjectId:   `${load.gradeLevel}_${load.subject}`,
-            subjectName: load.subject,
-            gradeLevel:  load.gradeLevel,
-            section:     sec.displayName || sec.defaultName,
-            // both names, so a renamed section still finds the learners assigned under either
-            sectionNames: [sec.displayName, sec.defaultName].filter(Boolean),
-            sectionId:   sec.id,
-            department:  'basicEd',
-          })
-        })
-      })
-
-      // College loads
-      ;(syData.collegeLoads || []).forEach(load => {
-        if (load.teacherId !== user?.id && load.teacherName !== user?.name) return
-        loads.push({
-          subjectId:   `${load.program}_${load.yearLevel}_${load.subject}`,
-          subjectName: load.subject,
-          gradeLevel:  `${load.program} - ${load.yearLevel}`,
-          section:     load.sectionName || load.sectionId,
-          sectionId:   load.sectionId,
-          department:  'college',
-        })
-      })
-
-      // Deduplicate by sectionId+subjectId
-      const seen = new Set()
-      return loads.filter(l => {
-        const key = `${l.sectionId}_${l.subjectId}`
-        if (seen.has(key)) return false
-        seen.add(key)
-        return true
-      })
-    } catch { return [] }
-  })()
+  // Opened from the dashboard's Today list: go straight to that class
+  const location = useLocation()
+  const navigate = useNavigate()
+  useEffect(() => {
+    const want = location.state?.openClass
+    if (!want) return
+    const found = subjectLoads.find(l => l.sectionId === want.sectionId && l.subjectId === want.subjectId)
+    if (found) { setSelectedSubject(found); setActiveTab('entry') }
+    navigate(location.pathname, { replace: true, state: null })   // a refresh doesn't reopen it
+  }, [location.state]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The class's learners, from the one shared roster (rosterBridge.js): Basic Ed by grade + section
   // + school year, college by program-year + school year. Before, every approved learner of the
