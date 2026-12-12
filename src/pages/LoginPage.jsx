@@ -5,7 +5,7 @@ import Login from '../components/Login'
 
 export default function LoginPage() {
   const navigate = useNavigate()
-  const { login, isAuthenticated } = useAuth()
+  const { login, isAuthenticated, takeReturnPath } = useAuth()
   const [error,   setError]   = useState('')
   const [loading, setLoading] = useState(false)
 
@@ -17,10 +17,11 @@ export default function LoginPage() {
     }
   }, [])
 
-  // Redirect if already authenticated
+  // Redirect if already authenticated: back to the page an expired session was on (same
+  // account only), else the dashboard
   useEffect(() => {
-    if (isAuthenticated) navigate('/dashboard', { replace: true })
-  }, [isAuthenticated, navigate])
+    if (isAuthenticated) navigate(takeReturnPath(), { replace: true })
+  }, [isAuthenticated, navigate]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleLoginSuccess = async (email, password) => {
     setError('')

@@ -19,7 +19,10 @@
  *     password checked via SHA-256 (utils/crypto.js) — frontend-only stopgap
  *     until the backend is reconnected (bcrypt/argon2 server-side then)
  *  2. Brute-force lockout — 5 failed attempts → 15 min lockout (per email)
- *  3. Session timeout — auto-logout after 5 min of inactivity
+ *  3. Session timeout — auto-logout after a set time without activity (Settings → Users,
+ *     default 15 min). A "Still there?" warning with a countdown shows one minute before;
+ *     scrolling anywhere (also inside the page's scroll area) counts as activity. After an
+ *     expired session, the same account signing in again returns to the page it was on.
  *  4. Only safe user fields stored in sessionStorage (no password hash)
  *  5. Session integrity check on load — malformed data is cleared
  *  6. No sensitive data ever logged to console
@@ -40,13 +43,36 @@ const LOCKOUT_KEY     = 'almirene_lockout'
 const SESSION_KEY     = 'almirene_session_user'
 const EXPIRED_KEY     = 'almirene_expired'
 const FINGERPRINT_KEY = 'almirene_session_fp'
-const SESSION_TIMEOUT = 5  * 60 * 1000     // 5 minutes inactivity
+const RETURN_TO_KEY   = 'almirene_return_to'   // the page to go back to after an expired session
+/** Sign-out after inactivity: the choices Settings → Users offers, and the default (minutes). */
+export const SESSION_TIMEOUT_CHOICES = [5, 10, 15, 20, 30, 60]
+export const DEFAULT_SESSION_TIMEOUT_MINUTES = 15
+const WARN_BEFORE_MS  = 60 * 1000          // the "Still there?" warning shows this long before sign-out
 const MAX_ATTEMPTS    = 5
 const LOCKOUT_DURATION= 15 * 60 * 1000    // 15 minutes
 
 const AuthContext = createContext()
 
 // ── Helpers ──────────────────────────────────────────────────────────
+
+/** Minutes of inactivity before sign-out, from Settings (almirene_app_config.security). */
+export function getSessionTimeoutMinutes() {
+  try {
+    const n = Number(JSON.parse(localStorage.getItem(APP_CONFIG_KEY) || '{}')?.security?.sessionTimeoutMinutes)
+    return SESSION_TIMEOUT_CHOICES.includes(n) ? n : DEFAULT_SESSION_TIMEOUT_MINUTES
+  } catch { return DEFAULT_SESSION_TIMEOUT_MINUTES }
+}
+
+/**
+ * Where to go after signing in: the page an expired session was on, only for the same account
+ * (another account may not be allowed there). Pure (exported for tests).
+ */
+export function returnPathFor(saved, userId) {
+  const path = saved?.path
+  if (!path || saved.userId !== userId || typeof path !== 'string') return '/dashboard'
+  if (!path.startsWith('/') || path.startsWith('//') || path.startsWith('/login')) return '/dashboard'
+  return path
+}
 
 /** Generate a unique fingerprint for this tab session */
 function generateFingerprint() {
@@ -146,6 +172,11 @@ export function AuthProvider({ children }) {
   const [user,    setUser]    = useState(null)
   const [loading, setLoading] = useState(true)
   const timerRef = useRef(null)
+  const warnTimerRef = useRef(null)
+  const userRef = useRef(null)
+  useEffect(() => { userRef.current = user }, [user])
+  // When the "Still there?" warning is showing: the time sign-out happens (ms); else null
+  const [warningUntil, setWarningUntil] = useState(null)
 
   // ── Session timeout ────────────────────────────────────────────────
   // ✅ FIX: Store doLogout in a ref so the timer callback always calls
@@ -154,20 +185,34 @@ export function AuthProvider({ children }) {
 
   const resetTimer = useCallback(() => {
     if (timerRef.current) clearTimeout(timerRef.current)
+    if (warnTimerRef.current) clearTimeout(warnTimerRef.current)
+    setWarningUntil(null)
+    const timeout = getSessionTimeoutMinutes() * 60 * 1000
+    warnTimerRef.current = setTimeout(() => setWarningUntil(Date.now() + WARN_BEFORE_MS), Math.max(0, timeout - WARN_BEFORE_MS))
     timerRef.current = setTimeout(() => {
       // Use ref to avoid stale closure — doLogout may have changed
       if (doLogoutRef.current) doLogoutRef.current(true)
-    }, SESSION_TIMEOUT)
+    }, timeout)
   }, [])
 
   // ✅ FIX: Defined as useCallback so it can be safely stored in ref
   const doLogout = useCallback((expired = false) => {
+    const was = userRef.current
     setUser(null)
+    setWarningUntil(null)
     sessionStorage.removeItem(SESSION_KEY)
     sessionStorage.removeItem(FINGERPRINT_KEY)
     if (timerRef.current) clearTimeout(timerRef.current)
+    if (warnTimerRef.current) clearTimeout(warnTimerRef.current)
     if (expired) {
       sessionStorage.setItem(EXPIRED_KEY, '1')
+      // Remember the page, so the same account signing in again goes back to it
+      try {
+        const { pathname, search, hash } = window.location
+        sessionStorage.setItem(RETURN_TO_KEY, JSON.stringify({ path: `${pathname}${search}${hash}`, userId: was?.id }))
+      } catch { /* best effort */ }
+    } else {
+      sessionStorage.removeItem(RETURN_TO_KEY)
     }
     window.dispatchEvent(new CustomEvent('almirene_auth_change'))
   }, [])
@@ -175,12 +220,21 @@ export function AuthProvider({ children }) {
   // ✅ FIX: Keep ref in sync with latest doLogout
   useEffect(() => { doLogoutRef.current = doLogout }, [doLogout])
 
-  // Track user activity to reset the inactivity timer
+  // Track user activity to reset the inactivity timer. Listened for in the capture phase on the
+  // document, so scrolling inside the page's own scroll area (<main>) counts too — a scroll event
+  // does not bubble up to window. Resets are throttled to one a second (scroll fires constantly).
   useEffect(() => {
-    const events = ['mousedown', 'keydown', 'touchstart', 'scroll']
-    const handleActivity = () => { if (user) resetTimer() }
-    events.forEach(e => window.addEventListener(e, handleActivity, { passive: true }))
-    return () => events.forEach(e => window.removeEventListener(e, handleActivity))
+    if (!user) return
+    const events = ['mousedown', 'keydown', 'touchstart', 'scroll', 'wheel']
+    let last = 0
+    const handleActivity = () => {
+      const now = Date.now()
+      if (now - last < 1000) return
+      last = now
+      resetTimer()
+    }
+    events.forEach(e => document.addEventListener(e, handleActivity, { passive: true, capture: true }))
+    return () => events.forEach(e => document.removeEventListener(e, handleActivity, { capture: true }))
   }, [user, resetTimer])
 
   // ── Restore session on mount ───────────────────────────────────────
@@ -310,6 +364,18 @@ export function AuthProvider({ children }) {
   // ── Logout ─────────────────────────────────────────────────────────
   const logout = () => doLogout(false)
 
+  // "Stay signed in" on the warning: a fresh timer
+  const staySignedIn = () => { if (user) resetTimer() }
+
+  // After signing in: the page an expired session was on (same account only), else the dashboard.
+  // Read once: the saved page is cleared.
+  const takeReturnPath = () => {
+    let saved = null
+    try { saved = JSON.parse(sessionStorage.getItem(RETURN_TO_KEY) || 'null') } catch { /* none */ }
+    sessionStorage.removeItem(RETURN_TO_KEY)
+    return returnPathFor(saved, user?.id)
+  }
+
   // ── Change own password ────────────────────────────────────────────
   // Checks the current password against the account's stored hash, then saves the hash of the
   // new one (never the password itself). Frontend-only stopgap until the backend owns passwords.
@@ -333,6 +399,9 @@ export function AuthProvider({ children }) {
       changePassword,
       isAuthenticated: !!user,
       loading,
+      sessionWarningUntil: warningUntil,
+      staySignedIn,
+      takeReturnPath,
     }}>
       {!loading && children}
     </AuthContext.Provider>

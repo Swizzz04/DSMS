@@ -126,6 +126,7 @@ export default function GradeLevelsTab({
   programs, getProgramYears, getSectionNames, onAddProgram, onRemoveProgram,
   getCapacity, defaultCapacity, schoolYear,
   onSave, onReset, addToast,
+  onDirtyChange,                 // Settings asks "Leave without saving?" while there are unsaved edits
 }) {
   const [draft, setDraft] = useState(() => clone(effectiveGroups))
   const [saved, setSaved] = useState(() => clone(effectiveGroups))
@@ -189,6 +190,9 @@ export default function GradeLevelsTab({
     || (draftDefault !== null && (normalizeCapacity(draftDefault) ?? null) !== (savedDefault ?? null))
   // Any edit after a save turns "Saved" back into Save (and undoing it shows "No changes")
   useEffect(() => { if (dirty) setJustSaved(false) }, [dirty])
+  useEffect(() => { onDirtyChange?.(dirty) }, [dirty]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Closing the tab drops its draft, so it is no longer unsaved
+  useEffect(() => () => onDirtyChange?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const savedLevels = useMemo(() => new Set(saved.flatMap(g => g.options)), [saved])
 
   const lockedCount = (level) => (savedLevels.has(level) ? (enrolled[level] || 0) : 0)

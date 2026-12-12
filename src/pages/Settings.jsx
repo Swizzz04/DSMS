@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import {
   Calendar, DollarSign, Building2, GraduationCap,
   Users, Plus, Edit, Check, Save, Receipt,
@@ -11,7 +11,7 @@ import { useTheme } from '../context/ThemeContext'
 import { refreshCampusSections } from '../utils/subjectLoadBridge'
 import { useAppConfig } from '../context/AppConfigContext'
 import { useCampusFilter } from '../context/CampusFilterContext'
-import { useAuth } from '../context/AuthContext'
+import { useAuth, getSessionTimeoutMinutes, SESSION_TIMEOUT_CHOICES } from '../context/AuthContext'
 import GradeLevelsTab from '../components/settings/GradeLevelsTab'
 import SchoolYearTab from '../components/settings/SchoolYearTab'
 import { DEFAULT_DISCOUNTS, applyDiscountsCascading, FEE_STRUCTURE as DEFAULT_FEE_STRUCTURE, CUSTOM_FEE_ID_START, previewCollegeFee, getLoadStatus, ROLE_DEFINITIONS, CLEARANCE_DEPARTMENT_SCOPES, CLEARANCE_DUTY_ROLE_ACCESS, MODULE_DUTY_OPTIONS, getClearanceDutyOptions, getClearanceDepartments, getUserPermissions, getCustomRoles, getAllRoleDefinitions, ALL_PAGES, ALL_TABS as ALL_SETTINGS_TABS, DEFAULT_PERMISSIONS, DEFAULT_WEBSITE_CONTENT, DEFAULT_MINIMUM_PAYMENT, MINIMUM_PAYMENT_RULES, getMinimumPaymentRule, getDueDatePolicy, resolveDueDate, todayYMD, getExtensionPolicy, sanitizeExtensionPolicy, MAX_EXTENSION_QUICK_BUTTONS, MAX_EXTENSION_DAYS_SETTING, EXTENSION_OTHER_REASON } from '../config/appConfig'
@@ -448,7 +448,7 @@ function FeeInput({ value, onChange, disabled, noPrefix }) {
   )
 }
 
-function FeeStructureTab({ fees, setFees, campuses, campusName, canEdit, canReset, groups, programYears, onSave, saved, defaultFees, schoolName, addToast }) {
+function FeeStructureTab({ fees, setFees, campuses, campusName, canEdit, canReset, groups, programYears, onSave, saved, defaultFees, schoolName, addToast, onDirtyChange }) {
   const [showResetConfirm, setShowResetConfirm] = useState(false)
 
   // The campus whose fees this tab shows. Settings resolves it (utils/settingsCampus.js); there is
@@ -469,6 +469,8 @@ function FeeStructureTab({ fees, setFees, campuses, campusName, canEdit, canRese
   const [editingId,  setEditingId]  = useState(null)
   const [editBuffer, setEditBuffer] = useState({})
   const [hasChanges, setHasChanges] = useState(false)
+  // Settings asks "Leave without saving?" while this is true
+  useEffect(() => { onDirtyChange?.(hasChanges) }, [hasChanges]) // eslint-disable-line react-hooks/exhaustive-deps
   // Accordion: one fee group / program open at a time. 'auto' = nothing picked yet → first visible card is open.
   const [expandedGroup, setExpandedGroup] = useState('auto')
 
@@ -1079,7 +1081,7 @@ function FeeStructureTab({ fees, setFees, campuses, campusName, canEdit, canRese
 }
 
 export default function Settings() {
-  const { user } = useAuth()
+  const { user, staySignedIn } = useAuth()
   // A dashboard card can ask for a tab: navigate('/settings', { state: { tab: 'users' } })
   const location = useLocation()
   const navigate = useNavigate()
@@ -1457,6 +1459,49 @@ export default function Settings() {
     sessionStorage.setItem('almirene_settings_tab', activeTab)
   }, [activeTab])
 
+  // ── Unsaved changes: ask before leaving ─────────────────────────────
+  // A tab with edits not saved yet is "dirty". Switching tabs, following an in-app link (sidebar,
+  // header) or closing / refreshing the page first asks "Leave without saving?". Leaving throws the
+  // edits away, so coming back shows what is saved. (The app uses BrowserRouter, where React
+  // Router's useBlocker is not available, so in-app links are caught here instead.)
+  const dirtyTabsRef = useRef({})
+  const reportDirty = useCallback((tab, dirty) => { dirtyTabsRef.current = { ...dirtyTabsRef.current, [tab]: !!dirty } }, [])
+  const dirtyTab = () => Object.keys(dirtyTabsRef.current).find(t => dirtyTabsRef.current[t]) || null
+  const [leaveAsk, setLeaveAsk] = useState(null)       // { tab, go } while asking
+  const discardTab = (tab) => {
+    if (tab === 'fees')       setEditFees(buildEditFees())
+    if (tab === 'users')      setEditUsers(systemUsers)
+    if (tab === 'schoolInfo') setEditCampuses(campuses)
+    if (tab === 'receipt')    reloadCampusSettings()
+    // 'grades': Grade Levels keeps its own draft, which goes when the tab closes
+    dirtyTabsRef.current = { ...dirtyTabsRef.current, [tab]: false }
+  }
+  const askBeforeLeaving = (go) => {
+    const tab = dirtyTab()
+    if (!tab) { go(); return }
+    setLeaveAsk({ tab, go: () => { discardTab(tab); go() } })
+  }
+  const requestTab = (next) => { if (next !== activeTab) askBeforeLeaving(() => setActiveTab(next)) }
+
+
+  // In-app links (sidebar, header) and closing / refreshing the page
+  useEffect(() => {
+    const onClick = (e) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+      const a = e.target.closest?.('a[href]')
+      if (!a || a.target === '_blank' || a.hasAttribute('download')) return
+      const url = new URL(a.href, window.location.href)
+      if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return
+      if (!dirtyTab()) return
+      e.preventDefault(); e.stopPropagation()
+      askBeforeLeaving(() => navigate(`${url.pathname}${url.search}${url.hash}`))
+    }
+    const onBeforeUnload = (e) => { if (dirtyTab()) { e.preventDefault(); e.returnValue = '' } }
+    document.addEventListener('click', onClick, true)
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => { document.removeEventListener('click', onClick, true); window.removeEventListener('beforeunload', onBeforeUnload) }
+  }) // re-registered each render so it always sees the latest drafts
+
   // The card's request is used once: clear it so a refresh (F5) keeps the tab you moved to
   useEffect(() => {
     if (requestedTab) navigate(location.pathname, { replace: true, state: null })
@@ -1511,7 +1556,8 @@ export default function Settings() {
   const [newCfComponents, setNewCfComponents] = useState([{ label: 'Prelim', weight: 30 }, { label: 'Midterm', weight: 30 }, { label: 'Finals', weight: 40 }])
   const [newCfScale, setNewCfScale] = useState([])
   const [editCampuses,    setEditCampuses]    = useState(() => campuses)
-  const [editFees, setEditFees] = useState(() => {
+  // The fee draft built from what is saved (also used to throw away unsaved edits)
+  const buildEditFees = () => {
     const allSaved = feeStructure || []
     // Rows a campus made for itself (id from CUSTOM_FEE_ID_START up) are kept as they are
     const customRows = allSaved.filter(f => f.id >= CUSTOM_FEE_ID_START && (f.gradeLevel || f.program) && f.campus && f.campus !== 'all')
@@ -1543,7 +1589,8 @@ export default function Settings() {
       }
     })
     return [...customRows, ...shipped]
-  })
+  }
+  const [editFees, setEditFees] = useState(buildEditFees)
   const [editUsers,       setEditUsers]       = useState(() => systemUsers)
   const [cashierName,     setCashierName]     = useState(() => {
     try {
@@ -1566,7 +1613,10 @@ export default function Settings() {
   // Payment due-date policy (campus-scoped): 'exam' = next exam on the school calendar, 'fixed' = one date
   const [duePolicy,       setDuePolicy]       = useState(() => getDueDatePolicy(settingsCampusName))
   const [dueError,        setDueError]        = useState('')
-  const patchDuePolicy = (patch) => { setDuePolicy(p => ({ ...p, ...patch })); setCashierSaved(false); setDueError('') }
+  // Receipt & Payment has edits not saved yet (Settings asks before leaving the tab)
+  const [receiptDirty, setReceiptDirty] = useState(false)
+  const markReceiptEdited = () => { setCashierSaved(false); setReceiptDirty(true) }
+  const patchDuePolicy = (patch) => { setDuePolicy(p => ({ ...p, ...patch })); markReceiptEdited(); setDueError('') }
   // Due-date extension settings (campus-scoped): what Payments -> Extend Due Date offers (Step 6.4).
   // Edited without "Other (specify)", which is always added back last when saving.
   const loadExtDraft = (campus) => {
@@ -1575,7 +1625,7 @@ export default function Settings() {
   }
   const [extDraft,        setExtDraft]        = useState(() => loadExtDraft(settingsCampusName))
   const [extError,        setExtError]        = useState('')
-  const patchExt = (patch) => { setExtDraft(p => ({ ...p, ...patch })); setCashierSaved(false); setExtError('') }
+  const patchExt = (patch) => { setExtDraft(p => ({ ...p, ...patch })); markReceiptEdited(); setExtError('') }
   const [discounts,       setDiscounts]       = useState(() => {
     try {
       // Load campus-scoped discounts — each campus manages their own
@@ -1585,8 +1635,9 @@ export default function Settings() {
   })
   const [savedSection,    setSavedSection]    = useState(null)
 
-  // Switching campus reloads the campus-scoped settings (receipt, payment, discounts) for that campus
-  useEffect(() => {
+  // Switching campus reloads the campus-scoped settings (receipt, payment, discounts) for that campus.
+  // Also used to throw away unsaved Receipt & Payment edits.
+  const reloadCampusSettings = () => {
     if (!settingsCampusName) return
     const cfg = loadCampusCfg(settingsCampusName)
     const n = Number(cfg.minimumPayment)
@@ -1597,7 +1648,16 @@ export default function Settings() {
     setExtDraft(loadExtDraft(settingsCampusName))
     setDiscounts(cfg.discounts || DEFAULT_DISCOUNTS)
     setCashierSaved(false); setMinPaymentError(''); setDueError(''); setExtError('')
-  }, [settingsCampusName])
+    setReceiptDirty(false)
+  }
+  useEffect(reloadCampusSettings, [settingsCampusName]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Drafts kept in this page: dirty while they differ from what is saved
+  // (compared by content: a save can hand back an equal list that is a different object)
+  const sameContent = (a, b) => a === b || JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+  useEffect(() => { reportDirty('users', !sameContent(editUsers, systemUsers)) }, [editUsers, systemUsers, reportDirty])
+  useEffect(() => { reportDirty('schoolInfo', !sameContent(editCampuses, campuses)) }, [editCampuses, campuses, reportDirty])
+  useEffect(() => { reportDirty('receipt', receiptDirty) }, [receiptDirty, reportDirty])
 
   const saveSection = (section, value) => {
     updateConfig(section, value)
@@ -1699,7 +1759,7 @@ export default function Settings() {
 
       {/* Tabs */}
       <div className="bg-[var(--color-bg-card)] rounded-lg shadow-lg mb-6">
-        <SlidingTabs size="lg" tabs={tabs} value={activeTab} onChange={setActiveTab} ariaLabel="Settings sections" />
+        <SlidingTabs size="lg" tabs={tabs} value={activeTab} onChange={requestTab} ariaLabel="Settings sections" />
       </div>
 
       {/* Tab Content */}
@@ -2363,6 +2423,7 @@ export default function Settings() {
             groups={settingsCampusKey ? getCampusBasicEdGroups(settingsCampusKey) : basicEdGroups}
             programYears={(prog) => getProgramYearLevels(settingsCampusKey || undefined, prog)}
             onSave={() => saveSection('feeStructure', editFees)}
+            onDirtyChange={(d) => reportDirty('fees', d)}
             saved={savedSection === 'feeStructure'}
             defaultFees={DEFAULT_FEE_STRUCTURE}
             schoolName={websiteContent.schoolName || 'RESET'}
@@ -3008,6 +3069,7 @@ export default function Settings() {
               onAddProgram={addCollegeProgram}
               onRemoveProgram={removeCollegeProgram}
               onSave={saveGradeLevels}
+              onDirtyChange={(d) => reportDirty('grades', d)}
               onReset={() => {
                 const { [settingsCampusKey]: _removed, ...rest } = campusGradeLevels || {}
                 updateConfig('campusGradeLevels', rest)
@@ -3058,7 +3120,7 @@ export default function Settings() {
                 <input
                   type="text"
                   value={cashierName}
-                  onChange={e => { setCashierName(e.target.value); setCashierSaved(false) }}
+                  onChange={e => { setCashierName(e.target.value); markReceiptEdited() }}
                   placeholder="e.g. Maria Santos"
                   className="w-full px-3 py-2.5 text-sm border border-[var(--color-border)] rounded-xl bg-[var(--color-bg-card)] text-[var(--color-text-primary)] focus:ring-2 focus:ring-primary outline-none transition"
                 />
@@ -3074,7 +3136,7 @@ export default function Settings() {
                 <div className="mb-3">
                   <label htmlFor="min-payment-rule" className="form-label">Minimum applies to</label>
                   <GroupedSelect id="min-payment-rule" hideAll value={minRule}
-                    onChange={v => { setMinRule(v); setCashierSaved(false) }}
+                    onChange={v => { setMinRule(v); markReceiptEdited() }}
                     options={MINIMUM_PAYMENT_RULES} />
                 </div>
                 <div className="relative">
@@ -3087,7 +3149,7 @@ export default function Settings() {
                     value={minPayment}
                     disabled={minRule === 'none'}
                     aria-label="Minimum amount"
-                    onChange={e => { setMinPayment(e.target.value); setMinPaymentError(''); setCashierSaved(false) }}
+                    onChange={e => { setMinPayment(e.target.value); setMinPaymentError(''); markReceiptEdited() }}
                     placeholder={String(DEFAULT_MINIMUM_PAYMENT)}
                     className={`w-full pl-7 pr-3 py-2.5 text-sm border rounded-xl bg-[var(--color-bg-card)] text-[var(--color-text-primary)] outline-none transition ${minPaymentError ? 'border-[var(--color-error)]' : 'border-[var(--color-border)] focus:ring-2 focus:ring-primary'}`}
                   />
@@ -3096,7 +3158,7 @@ export default function Settings() {
                 {String(minPayment) !== String(DEFAULT_MINIMUM_PAYMENT) && (
                   <button
                     type="button"
-                    onClick={() => { setMinPayment(String(DEFAULT_MINIMUM_PAYMENT)); setMinPaymentError(''); setCashierSaved(false) }}
+                    onClick={() => { setMinPayment(String(DEFAULT_MINIMUM_PAYMENT)); setMinPaymentError(''); markReceiptEdited() }}
                     className="mt-2 text-xs text-[var(--color-primary-readable)] hover:underline"
                   >
                     Reset to default (₱{DEFAULT_MINIMUM_PAYMENT.toLocaleString()})
@@ -3376,6 +3438,7 @@ export default function Settings() {
                       })
                       setExtDraft({ warnAfterDays: extensionPolicy.warnAfterDays, quickDays: [...extensionPolicy.quickDays], reasons: extensionPolicy.reasons.filter(r => r.value !== EXTENSION_OTHER_REASON.value) })
                       setCashierSaved(true)
+                      setReceiptDirty(false)
                       setTimeout(() => setCashierSaved(false), 2000)
                     } catch {}
                   }}
@@ -3665,6 +3728,16 @@ export default function Settings() {
 
         {/* Users Tab */}
         {activeTab === 'users' && (
+          <SessionTimeoutSetting
+            canEdit={user?.role === 'technical_admin'}
+            onSave={(minutes) => {
+              updateConfig('security', { sessionTimeoutMinutes: minutes })
+              staySignedIn()   // the new time counts from now
+              addToast(`Signs out after ${minutes} minutes without activity.`, 'success')
+            }}
+          />
+        )}
+        {activeTab === 'users' && (
           <UsersTab
             users={editUsers}
             setUsers={setEditUsers}
@@ -3681,6 +3754,17 @@ export default function Settings() {
       {activeTab === 'workflow' && <WorkflowConfigTab campusKey={settingsCampusKey} campusName={settingsCampusName} />}
       {activeTab === 'rolePermissions' && <RolePermissionsTab />}
       <ToastContainer toasts={toasts} removeToast={removeToast} />
+      {/* Unsaved changes: leaving throws them away */}
+      <ConfirmDialog
+        open={!!leaveAsk}
+        danger
+        title="Leave without saving?"
+        message={leaveAsk ? `Your changes on the ${tabs.find(t => t.id === leaveAsk.tab)?.label || 'current'} tab are not saved yet. If you leave now, they will be lost.` : ''}
+        confirmLabel="Leave without saving"
+        cancelLabel="Stay"
+        onConfirm={() => { const go = leaveAsk?.go; setLeaveAsk(null); go?.() }}
+        onCancel={() => setLeaveAsk(null)}
+      />
       {/* Duplicate a grading framework: asks for the copy's name */}
       <PromptDialog
         open={dupFramework.open}
@@ -3713,6 +3797,31 @@ export default function Settings() {
 }
 
 // ─────────────────────────────────────────────────────────────────────
+// SIGN-OUT AFTER INACTIVITY — school-wide (almirene_app_config.security), Technical Admin
+// ─────────────────────────────────────────────────────────────────────────────
+function SessionTimeoutSetting({ canEdit, onSave }) {
+  const [minutes, setMinutes] = useState(() => getSessionTimeoutMinutes())
+  return (
+    <div className="card p-5 mb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+        <div className="flex-1 min-w-0">
+          <label htmlFor="session-timeout" className="text-sm font-semibold text-[var(--color-text-primary)]">Sign out after inactivity</label>
+          <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
+            Everyone is signed out after this long without a click, key press or scroll. A "Still there?" warning shows one minute before.
+          </p>
+        </div>
+        <div className="sm:w-44">
+          <GroupedSelect id="session-timeout" hideAll value={String(minutes)} disabled={!canEdit}
+            onChange={v => { const n = Number(v); setMinutes(n); onSave(n) }}
+            options={SESSION_TIMEOUT_CHOICES.map(n => ({ value: String(n), label: `${n} minutes` }))} />
+        </div>
+      </div>
+      {!canEdit && <p className="text-[11px] text-[var(--color-text-muted)] mt-2">Only the Technical Admin can change this.</p>}
+    </div>
+  )
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // USERS TAB — full user management for technical_admin
 // Add / Edit / Deactivate system users
 // ─────────────────────────────────────────────────────────────────────
