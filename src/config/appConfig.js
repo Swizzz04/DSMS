@@ -1864,6 +1864,18 @@ export function getPaymentMethods(campusKey, override) {
 export const DEFAULT_MINIMUM_PAYMENT = 500
 
 /**
+ * Which payments the minimum applies to (Settings → Receipt & Payment, stored in
+ * almirene_campus_cfg_{campusKey}.minimumPaymentRule). Each school has its own policy.
+ * 'first' (the default) keeps the old behaviour: only the enrollment down payment.
+ */
+export const MINIMUM_PAYMENT_RULES = [
+  { value: 'first', label: 'First payment only (the enrollment down payment)' },
+  { value: 'every', label: 'Every payment' },
+  { value: 'none',  label: 'No minimum' },
+]
+export const DEFAULT_MINIMUM_PAYMENT_RULE = 'first'
+
+/**
  * Payment methods the cashier can record when confirming a document fee
  * (Document Requests → Confirm Payment). Matches the methods offered on the
  * Payments page.
@@ -1961,17 +1973,34 @@ export const DEFAULT_DOCUMENT_TYPES = {
  */
 export function getMinimumPayment(campusNameOrKey) {
   try {
-    const key = !campusNameOrKey || campusNameOrKey === 'all'
-      ? 'all'
-      : String(campusNameOrKey).replace(/ (City |)Campus$/i, '').replace(/[^a-zA-Z]/g, '')
     // Campus-specific value first, then the school-wide ('all') value, then default
-    for (const k of key === 'all' ? ['all'] : [key, 'all']) {
+    for (const k of campusCfgKeys(campusNameOrKey)) {
       const cfg = JSON.parse(localStorage.getItem(`almirene_campus_cfg_${k}`) || '{}')
       const n = Number(cfg.minimumPayment)
       if (Number.isFinite(n) && n > 0) return n
     }
     return DEFAULT_MINIMUM_PAYMENT
   } catch { return DEFAULT_MINIMUM_PAYMENT }
+}
+
+/** Which payments the campus's minimum applies to: 'first' | 'every' | 'none' (see MINIMUM_PAYMENT_RULES). */
+export function getMinimumPaymentRule(campusNameOrKey) {
+  try {
+    const allowed = new Set(MINIMUM_PAYMENT_RULES.map(r => r.value))
+    for (const k of campusCfgKeys(campusNameOrKey)) {
+      const cfg = JSON.parse(localStorage.getItem(`almirene_campus_cfg_${k}`) || '{}')
+      if (allowed.has(cfg.minimumPaymentRule)) return cfg.minimumPaymentRule
+    }
+    return DEFAULT_MINIMUM_PAYMENT_RULE
+  } catch { return DEFAULT_MINIMUM_PAYMENT_RULE }
+}
+
+// The campus-settings keys to look in, most specific first: the campus's own, then the school-wide ('all')
+function campusCfgKeys(campusNameOrKey) {
+  const key = !campusNameOrKey || campusNameOrKey === 'all'
+    ? 'all'
+    : String(campusNameOrKey).replace(/ (City |)Campus$/i, '').replace(/[^a-zA-Z]/g, '')
+  return key === 'all' ? ['all'] : [key, 'all']
 }
 
 // ─────────────────────────────────────────────────────────────────────
