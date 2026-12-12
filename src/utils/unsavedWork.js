@@ -32,3 +32,25 @@ export function clearUnsavedStartingWith(prefix) {
 export function listUnsaved() {
   return [...new Set(entries.values())]
 }
+
+// ── Asking before leaving ──────────────────────────────────────────
+// The page with unsaved work registers a guard (hooks/useLeaveGuard.js). Anything that would
+// throw that work away from outside the page, such as the campus switch in the header, calls
+// confirmLeave(go, reason) instead of going straight ahead: the guard asks "Leave without saving?"
+// and calls go() only if the user agrees. With no guard, go() runs at once.
+//   reason: 'page' (leaving the page) or 'campus' (switching campus; a page may let it through
+//   when its unsaved work doesn't depend on the campus)
+
+const guards = []
+
+/** Registers a guard `(go, reason) => void`; returns the function that removes it. */
+export function setLeaveGuard(guard) {
+  guards.push(guard)
+  return () => { const i = guards.lastIndexOf(guard); if (i >= 0) guards.splice(i, 1) }
+}
+
+export function confirmLeave(go, reason = 'page') {
+  const guard = guards[guards.length - 1]
+  if (guard) guard(go, reason)
+  else go()
+}

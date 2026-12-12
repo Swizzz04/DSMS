@@ -608,7 +608,7 @@ function WorkflowPreview({ steps }) {
 // MAIN COMPONENT
 // ─────────────────────────────────────────────────────────────────────────────
 
-function WorkflowsEditor({ campusKey: campusKeyProp }) {
+function WorkflowsEditor({ campusKey: campusKeyProp, onDirtyChange }) {
   const { user }           = useAuth()
   const { activeCampuses } = useAppConfig()
   const { toasts, addToast, removeToast } = useToast()
@@ -622,6 +622,8 @@ function WorkflowsEditor({ campusKey: campusKeyProp }) {
   const [draft,         setDraft]         = useState(null)
   const [expandedStep,  setExpandedStep]  = useState(null)   // accordion: one step open at a time (index in draft.steps)
   const [isDirty,       setIsDirty]       = useState(false)
+  useEffect(() => { onDirtyChange?.(isDirty) }, [isDirty]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onDirtyChange?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const [showPreview,   setShowPreview]   = useState(false)
   const [isSaving,      setIsSaving]      = useState(false)
   const [resetConfirm,  setResetConfirm]  = useState(false)
@@ -979,8 +981,14 @@ const WORKFLOW_SECTIONS = [
  * @param {string} campusKey   the campus being configured
  * @param {string} campusName  its display name
  */
-export default function WorkflowConfigTab({ campusKey, campusName }) {
+export default function WorkflowConfigTab({ campusKey, campusName, onDirtyChange }) {
   const [section, setSection] = useState('workflows')
+  // Unsaved edits in either editor count for the tab
+  const [dirtyParts, setDirtyParts] = useState({ workflows: false, clearance: false })
+  const reportPart = useCallback((part, d) => setDirtyParts(p => (p[part] === d ? p : { ...p, [part]: d })), [])
+  const tabDirty = dirtyParts.workflows || dirtyParts.clearance
+  useEffect(() => { onDirtyChange?.(tabDirty) }, [tabDirty]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onDirtyChange?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="space-y-5">
@@ -1004,8 +1012,8 @@ export default function WorkflowConfigTab({ campusKey, campusName }) {
       </div>
 
       {/* key = campus, so switching campus starts both editors fresh on that campus's own setup */}
-      <div className={section === 'workflows' ? '' : 'hidden'}><WorkflowsEditor key={campusKey} campusKey={campusKey} /></div>
-      <div className={section === 'clearance' ? '' : 'hidden'}><ClearanceRequirementsEditor key={campusKey} campusKey={campusKey} campusName={campusName} /></div>
+      <div className={section === 'workflows' ? '' : 'hidden'}><WorkflowsEditor key={campusKey} campusKey={campusKey} onDirtyChange={(d) => reportPart('workflows', d)} /></div>
+      <div className={section === 'clearance' ? '' : 'hidden'}><ClearanceRequirementsEditor key={campusKey} campusKey={campusKey} campusName={campusName} onDirtyChange={(d) => reportPart('clearance', d)} /></div>
     </div>
   )
 }

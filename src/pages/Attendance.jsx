@@ -30,7 +30,8 @@ import SlidingTabs from '../components/SlidingTabs'
 import DatePicker   from '../components/DatePicker'
 import { SortTh, Pager, useTablePaging } from '../components/DataTable'
 import { getSectionRoster } from '../utils/rosterBridge'
-import { markUnsaved, clearUnsaved } from '../utils/unsavedWork'
+import { markUnsaved, clearUnsaved, confirmLeave } from '../utils/unsavedWork'
+import useLeaveGuard from '../hooks/useLeaveGuard'
 import {
   getAttendance, getAttendanceByDate, saveBulkAttendance,
   isAttendanceRecorded, getRecordedDates, getTodayString,
@@ -370,8 +371,9 @@ function DailyEntry({ subject, campusKey, schoolYear, user, students, onSaved })
   const [baseline, setBaseline] = useState('')
   // After "All Present / All Absent": the marks before, so it can be undone
   const [undo, setUndo] = useState(null)            // { rows, status } | null
-  // Changing the date with unsaved marks asks first: the date asked for
-  const [pendingDate, setPendingDate] = useState(null)
+  // Leaving unsaved marks (another date, another class or tab, a sidebar link) asks first:
+  // { what: 'date' | 'page', go } while asking
+  const [leave, setLeave] = useState(null)
   const { toasts, addToast, removeToast } = useToast()
 
   const isCollege = subject.department === 'college'
@@ -431,9 +433,11 @@ function DailyEntry({ subject, campusKey, schoolYear, user, students, onSaved })
 
   const requestDate = (d) => {
     if (d === date) return
-    if (changed) setPendingDate(d)
+    if (changed) setLeave({ what: 'date', go: () => setDate(d) })
     else setDate(d)
   }
+  // Teachers' attendance doesn't follow the header campus, so a campus switch never asks
+  useLeaveGuard((reason) => reason !== 'campus' && changed, (go) => setLeave({ what: 'page', go }))
 
   const handleSave = () => {
     setSaving(true)
@@ -573,14 +577,14 @@ function DailyEntry({ subject, campusKey, schoolYear, user, students, onSaved })
 
       {/* Changing the date with unsaved marks */}
       <ConfirmDialog
-        open={!!pendingDate}
+        open={!!leave}
         danger
-        title="Change the date without saving?"
-        message={`Your marks for ${fmtShort(date)} are not saved yet. If you change the date, they will be lost.`}
-        confirmLabel="Change date"
+        title={leave?.what === 'date' ? 'Change the date without saving?' : 'Leave without saving?'}
+        message={`Your marks for ${fmtShort(date)} are not saved yet. If you ${leave?.what === 'date' ? 'change the date' : 'leave now'}, they will be lost.`}
+        confirmLabel={leave?.what === 'date' ? 'Change date' : 'Leave'}
         cancelLabel="Keep editing"
-        onConfirm={() => { const d = pendingDate; setPendingDate(null); setDate(d) }}
-        onCancel={() => setPendingDate(null)}
+        onConfirm={() => { const go = leave?.go; setLeave(null); go?.() }}
+        onCancel={() => setLeave(null)}
       />
 
       <ToastContainer toasts={toasts} removeToast={removeToast} />
@@ -713,7 +717,7 @@ export default function Attendance() {
       <div className="page-enter space-y-5">
         {/* Back + title */}
         <div className="flex items-start gap-3">
-          <button onClick={() => setSelectedSubject(null)}
+          <button onClick={() => confirmLeave(() => setSelectedSubject(null))}
             className="mt-1 p-2 rounded-lg hover:bg-[var(--color-bg-subtle)] transition text-[var(--color-text-muted)]">
             <ArrowLeft size={18} />
           </button>
@@ -728,7 +732,7 @@ export default function Attendance() {
         </div>
 
         {/* Tabs */}
-        <SlidingTabs variant="pill" tabs={tabs} value={activeTab} onChange={setActiveTab} ariaLabel="Attendance sections" />
+        <SlidingTabs variant="pill" tabs={tabs} value={activeTab} onChange={(t) => { if (t !== activeTab) confirmLeave(() => setActiveTab(t)) }} ariaLabel="Attendance sections" />
 
         {activeTab === 'entry' && (
           <DailyEntry

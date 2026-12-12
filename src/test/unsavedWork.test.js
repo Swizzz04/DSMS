@@ -26,3 +26,25 @@ describe('unsavedWork', () => {
     expect(listUnsaved()).toEqual([])
   })
 })
+
+import { setLeaveGuard, confirmLeave } from '../utils/unsavedWork'
+describe('confirmLeave', () => {
+  it('goes at once with no guard', () => {
+    let went = 0
+    confirmLeave(() => { went++ })
+    expect(went).toBe(1)
+  })
+  it('the latest guard decides, and gets the reason; removing it restores the one before', () => {
+    const seen = []
+    const offA = setLeaveGuard((go, reason) => { seen.push(['A', reason]); go() })
+    const offB = setLeaveGuard((go, reason) => { seen.push(['B', reason]) })   // asks, never goes
+    let went = 0
+    confirmLeave(() => { went++ }, 'campus')
+    expect(went).toBe(0)
+    offB()
+    confirmLeave(() => { went++ })
+    expect(went).toBe(1)
+    expect(seen).toEqual([['B', 'campus'], ['A', 'page']])
+    offA()
+  })
+})

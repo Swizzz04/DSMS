@@ -34,6 +34,7 @@ import SfTemplateMapper from '../components/settings/SfTemplateMapper'
 import { CUSTOM_FORM_KINDS, LIST_LAYOUTS, REPLACEABLE_FORMS, RESERVED_FORM_IDS, normaliseCustomForm, describeCustomForm, customMappingFields, mappingMatchesForm } from '../config/customForms'
 import { getWebsiteSubmissions } from '../utils/enrollmentBridge'
 import { markUnsaved, clearUnsaved, clearUnsavedStartingWith } from '../utils/unsavedWork'
+import useLeaveGuard from '../hooks/useLeaveGuard'
 import { resolveSettingsCampus, picksCampusInHeader, canEditFees, canResetFees } from '../utils/settingsCampus'
 import { frameworksInUse, changedLockedFrameworks } from '../utils/schoolYearLock'
 import WorkflowConfigTab from '../components/settings/WorkflowConfigTab'
@@ -62,10 +63,14 @@ function readSavedFrameworkId(key, frameworks) {
 // Discounts are stackable and applied cascading (each % on remaining).
 // Applies to TUITION FEE ONLY.
 // ─────────────────────────────────────────────────────────────────────
-function DiscountsTab({ discounts, setDiscounts, userCampus, userRole }) {
+function DiscountsTab({ discounts, setDiscounts, userCampus, userRole, onDirtyChange }) {
   const [editingId,  setEditingId]  = useState(null)
   const [showAdd,    setShowAdd]    = useState(false)
   const [newDiscount, setNewDiscount] = useState({ name: '', description: '', defaultRate: 0, discountType: 'percentage', isActive: true })
+  // Most changes save at once; unsaved are a rate being edited and a new discount being typed
+  const dirty = editingId !== null || (showAdd && !!(newDiscount.name.trim() || newDiscount.description.trim()))
+  useEffect(() => { onDirtyChange?.(dirty) }, [dirty]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onDirtyChange?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const [errors,     setErrors]     = useState({})
   const [saved,      setSaved]      = useState(false)
 
@@ -1081,8 +1086,17 @@ function FeeStructureTab({ fees, setFees, campuses, campusName, canEdit, canRese
   )
 }
 
-// Names of the Settings tabs that can hold unsaved edits, as the sign-out warning shows them
-const UNSAVED_TAB_LABELS = { users: 'Users', schoolInfo: 'School Info', receipt: 'Receipt & Payment', fees: 'Fee Structure', grades: 'Grade Levels' }
+// The parts of Settings that can hold unsaved edits, named as the warnings show them
+const UNSAVED_TAB_LABELS = {
+  users: 'Users', schoolInfo: 'School Info', website: 'School Info (website and branding)',
+  receipt: 'Receipt & Payment', fees: 'Fee Structure', grades: 'Grade Levels', discounts: 'Discounts',
+  schoolYear: 'School Year', frameworks: 'School Year (Basic Ed grading framework)',
+  collegeFrameworks: 'School Year (College grading framework)', workflow: 'Workflow Config',
+  rolePermissions: 'Role Permissions',
+}
+// Edits that belong to one campus: switching campus in the header asks first only for these
+// (users, school info, website, grading frameworks and role permissions are school-wide and stay)
+const CAMPUS_SCOPED_EDITS = ['receipt', 'fees', 'grades', 'discounts', 'schoolYear', 'workflow']
 
 export default function Settings() {
   const { user, staySignedIn } = useAuth()
@@ -1189,6 +1203,9 @@ export default function Settings() {
   const [showAddRequirement, setShowAddRequirement] = useState(false)
   const [showAddStep, setShowAddStep] = useState(false)
 
+  // As last saved, to tell when the website and branding fields have unsaved edits
+  const [savedWebsite, setSavedWebsite] = useState(() => websiteContent)
+
   const saveWebsiteContent = () => {
     // The pickers show the default colour while a colour is unset. If the school set only one of the two,
     // save the other one explicitly too, so both colours are stored and nothing falls back later.
@@ -1200,6 +1217,7 @@ export default function Settings() {
       : websiteContent
     if (toSave !== websiteContent) setWebsiteContent(toSave)
     storeWebsiteContent(toSave)
+    setSavedWebsite(toSave)
     // Apply brand colors immediately — no refresh needed
     applyTheme({ primaryColor: toSave.primaryColor, secondaryColor: toSave.secondaryColor })
     addToast('Website content saved! Changes applied to the system.', 'success')
@@ -1476,42 +1494,35 @@ export default function Settings() {
     else clearUnsaved(`settings:${tab}`)
   }, [])
   useEffect(() => () => clearUnsavedStartingWith('settings:'), [])
-  const dirtyTab = () => Object.keys(dirtyTabsRef.current).find(t => dirtyTabsRef.current[t]) || null
+  const dirtyTab = (reason) => Object.keys(dirtyTabsRef.current)
+    .find(t => dirtyTabsRef.current[t] && (reason !== 'campus' || CAMPUS_SCOPED_EDITS.includes(t))) || null
+  // Tabs that keep their draft inside themselves are thrown away by opening them afresh
+  const [resetKey, setResetKey] = useState(0)
   const [leaveAsk, setLeaveAsk] = useState(null)       // { tab, go } while asking
   const discardTab = (tab) => {
     if (tab === 'fees')       setEditFees(buildEditFees())
     if (tab === 'users')      setEditUsers(systemUsers)
     if (tab === 'schoolInfo') setEditCampuses(campuses)
     if (tab === 'receipt')    reloadCampusSettings()
+    if (tab === 'website')    setWebsiteContent(savedWebsite)
+    if (tab === 'frameworks') setEditFrameworks(getGradingFrameworks())
+    if (tab === 'collegeFrameworks') setEditCollegeFrameworks(getCollegeGradingFrameworks())
+    if (tab === 'discounts')  setDiscounts(loadCampusCfg(settingsCampusName).discounts || DEFAULT_DISCOUNTS)
+    if (['schoolYear', 'discounts', 'workflow', 'rolePermissions'].includes(tab)) setResetKey(k => k + 1)
     // 'grades': Grade Levels keeps its own draft, which goes when the tab closes
     dirtyTabsRef.current = { ...dirtyTabsRef.current, [tab]: false }
     clearUnsaved(`settings:${tab}`)
   }
-  const askBeforeLeaving = (go) => {
-    const tab = dirtyTab()
+  const askBeforeLeaving = (go, reason) => {
+    const tab = dirtyTab(reason)
     if (!tab) { go(); return }
     setLeaveAsk({ tab, go: () => { discardTab(tab); go() } })
   }
   const requestTab = (next) => { if (next !== activeTab) askBeforeLeaving(() => setActiveTab(next)) }
 
 
-  // In-app links (sidebar, header) and closing / refreshing the page
-  useEffect(() => {
-    const onClick = (e) => {
-      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-      const a = e.target.closest?.('a[href]')
-      if (!a || a.target === '_blank' || a.hasAttribute('download')) return
-      const url = new URL(a.href, window.location.href)
-      if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return
-      if (!dirtyTab()) return
-      e.preventDefault(); e.stopPropagation()
-      askBeforeLeaving(() => navigate(`${url.pathname}${url.search}${url.hash}`))
-    }
-    const onBeforeUnload = (e) => { if (dirtyTab()) { e.preventDefault(); e.returnValue = '' } }
-    document.addEventListener('click', onClick, true)
-    window.addEventListener('beforeunload', onBeforeUnload)
-    return () => { document.removeEventListener('click', onClick, true); window.removeEventListener('beforeunload', onBeforeUnload) }
-  }) // re-registered each render so it always sees the latest drafts
+  // In-app links (sidebar, header), the campus switch in the header, and closing / refreshing the page
+  useLeaveGuard((reason) => dirtyTab(reason), askBeforeLeaving)
 
   // The card's request is used once: clear it so a refresh (F5) keeps the tab you moved to
   useEffect(() => {
@@ -1669,6 +1680,10 @@ export default function Settings() {
   useEffect(() => { reportDirty('users', !sameContent(editUsers, systemUsers)) }, [editUsers, systemUsers, reportDirty])
   useEffect(() => { reportDirty('schoolInfo', !sameContent(editCampuses, campuses)) }, [editCampuses, campuses, reportDirty])
   useEffect(() => { reportDirty('receipt', receiptDirty) }, [receiptDirty, reportDirty])
+  useEffect(() => { reportDirty('website', !sameContent(websiteContent, savedWebsite)) }, [websiteContent, savedWebsite, reportDirty])
+  // Grading frameworks: compared with what is stored; re-checked after a save ("Saved!" flag)
+  useEffect(() => { reportDirty('frameworks', !sameContent(editFrameworks, getGradingFrameworks())) }, [editFrameworks, frameworksSaved, reportDirty])
+  useEffect(() => { reportDirty('collegeFrameworks', !sameContent(editCollegeFrameworks, getCollegeGradingFrameworks())) }, [editCollegeFrameworks, collegeFrameworksSaved, reportDirty])
 
   const saveSection = (section, value) => {
     updateConfig(section, value)
@@ -1794,6 +1809,8 @@ export default function Settings() {
           return (
           <>
           <SchoolYearTab
+            key={`${settingsCampusKey}-${resetKey}`}
+            onDirtyChange={(d) => reportDirty('schoolYear', d)}
             campusKey={settingsCampusKey}
             campusName={settingsCampusName}
             years={getCampusSchoolYears(settingsCampusKey)}   // read for THIS campus directly, not the context's working campus (which updates one render later)
@@ -3099,6 +3116,8 @@ export default function Settings() {
         {/* Discounts Tab */}
         {activeTab === 'discounts' && (
           <DiscountsTab
+            key={`${settingsCampusKey}-${resetKey}`}
+            onDirtyChange={(d) => reportDirty('discounts', d)}
             discounts={discounts}
             setDiscounts={setDiscounts}
             userCampus={settingsCampusName}
@@ -3762,15 +3781,15 @@ export default function Settings() {
         )}
 
       </div>
-      {activeTab === 'workflow' && <WorkflowConfigTab campusKey={settingsCampusKey} campusName={settingsCampusName} />}
-      {activeTab === 'rolePermissions' && <RolePermissionsTab />}
+      {activeTab === 'workflow' && <WorkflowConfigTab key={`${settingsCampusKey}-${resetKey}`} campusKey={settingsCampusKey} campusName={settingsCampusName} onDirtyChange={(d) => reportDirty('workflow', d)} />}
+      {activeTab === 'rolePermissions' && <RolePermissionsTab key={resetKey} onDirtyChange={(d) => reportDirty('rolePermissions', d)} />}
       <ToastContainer toasts={toasts} removeToast={removeToast} />
       {/* Unsaved changes: leaving throws them away */}
       <ConfirmDialog
         open={!!leaveAsk}
         danger
         title="Leave without saving?"
-        message={leaveAsk ? `Your changes on the ${tabs.find(t => t.id === leaveAsk.tab)?.label || 'current'} tab are not saved yet. If you leave now, they will be lost.` : ''}
+        message={leaveAsk ? `Your changes in ${UNSAVED_TAB_LABELS[leaveAsk.tab] || tabs.find(t => t.id === leaveAsk.tab)?.label || 'this tab'} are not saved yet. If you leave now, they will be lost.` : ''}
         confirmLabel="Leave without saving"
         cancelLabel="Stay"
         onConfirm={() => { const go = leaveAsk?.go; setLeaveAsk(null); go?.() }}
