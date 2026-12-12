@@ -9,6 +9,8 @@ import {
 import { useAuth } from '../context/AuthContext'
 import { exportToExcel, exportMultipleSheets } from '../utils/exportToExcel'
 import { useLocation } from 'react-router-dom'
+import { filterFromUrl } from '../utils/listFilterParam'
+import PromptDialog from '../components/PromptDialog'
 import { useToast, ToastContainer, ConfirmDialog, PageSkeleton, EmptyState, ModalPortal } from '../components/UIComponents'
 import { useAppConfig } from '../context/AppConfigContext'
 import { getMinimumPayment, getMinimumPaymentRule, computeDefaultDueDate, getFeeBreakdown, computeStudentBill, computeCollegeFee, getLoadStatus, DEFAULT_DISCOUNTS, getCampusScope } from '../config/appConfig'
@@ -30,6 +32,9 @@ import {
   EnrollmentStatusPill as StatusPill,
   DEPT_STYLES, PROG_COLORS
 } from '../components/SchoolComponents'
+
+// Status filter values (also accepted from the address, e.g. ?status=pending)
+const ENROLLMENT_STATUS_FILTERS = ['pending', 'payment_received', 'approved', 'rejected']
 
 // ── helpers ────────────────────────────────────────────────────────
 const php = n => `₱${(n||0).toLocaleString('en-PH',{minimumFractionDigits:2})}`
@@ -1062,7 +1067,7 @@ const fmtSubmittedTime = (d) => new Date(d).toLocaleTimeString('en-US', { hour: 
 function EnrollmentList({
   items, role, showCampus, resetKey,
   canMarkPayment, canApproveReject,
-  onOpen, onRecordPayment, onAccountingDetail, onApprove,
+  onOpen, onRecordPayment, onAccountingDetail, onApprove, onReject,
 }) {
   const isAccounting = role === 'accounting'
   const { rows, sort, onSort, page, pageCount, total, setPage, pageSize, setPageSize } = useTablePaging(items, {
@@ -1230,6 +1235,13 @@ function EnrollmentList({
                         Approve
                       </button>
                     )}
+                    {canApproveReject(e) && e.status !== 'approved' && e.status !== 'rejected' && (
+                      <button type="button"
+                        onClick={ev => { ev.stopPropagation(); onReject(e.id) }}
+                        className="text-xs px-2.5 py-1 bg-[var(--color-error-light)] text-[var(--color-error-text)] rounded-lg hover:opacity-80 transition font-medium">
+                        Reject
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>
@@ -1332,8 +1344,8 @@ export default function Enrollments() {
   }, [loadBridge])
 
   // One place changes a submission's status: the bridge (it also issues the Student ID on approval)
-  const updateWebsiteStatus = (refNum, newStatus) => {
-    const ok = updateSubmissionStatus(refNum, newStatus)
+  const updateWebsiteStatus = (refNum, newStatus, extra) => {
+    const ok = updateSubmissionStatus(refNum, newStatus, extra)
     if (ok) loadBridge()
     return ok
   }
@@ -1355,7 +1367,10 @@ export default function Enrollments() {
     if (placement.placed) loadBridge()
     return placement
   }
-  const rejectWebsite   = (refNum) => updateWebsiteStatus(refNum, 'rejected')
+  // A rejection always carries its reason, who rejected and when (shown in the enrollment's details)
+  const rejectWebsite   = (refNum, reason) => updateWebsiteStatus(refNum, 'rejected', {
+    rejectionReason: reason, rejectedBy: user?.name || '', rejectedAt: new Date().toISOString(),
+  })
   const markPaidWebsite = (refNum) => updateWebsiteStatus(refNum, 'payment_received')
 
   const defaultStatus = () => {
@@ -1363,10 +1378,13 @@ export default function Enrollments() {
     return 'all'
   }
   const [searchQuery, setSearchQuery]             = useState('')
-  const [statusFilter, setStatusFilter]           = useState(defaultStatus)
+  // A dashboard card can open this page filtered: /enrollments?status=pending
+  const [statusFilter, setStatusFilter]           = useState(() =>
+    filterFromUrl(location.search, 'status', ENROLLMENT_STATUS_FILTERS, defaultStatus()))
   const [timeFilter, setTimeFilter]               = useState('all')
   const [gradeLevelFilter, setGradeLevelFilter]   = useState('all')
   const [selectedEnrollment, setSelectedEnrollment] = useState(null)
+  const [rejectAsk, setRejectAsk] = useState(null)       // Reject: { id } while asking for the reason
   const [showModal, setShowModal]                 = useState(false)
   const [showFeeModal, setShowFeeModal]           = useState(false)
   const [feeModalEnroll, setFeeModalEnroll]       = useState(null)
@@ -1471,7 +1489,17 @@ export default function Enrollments() {
     (user?.role === 'registrar_college' && e.status === 'payment_received' && isCollegeGrade(e.enrollment.gradeLevel))
 
   const handleApprove     = (id) => setConfirm({ open: true, type: 'approve',      id })
-  const handleReject      = (id) => setConfirm({ open: true, type: 'reject',       id })
+  // Reject asks for the reason first (PromptDialog); it can't be left empty
+  const handleReject      = (id) => setRejectAsk({ id })
+  const doReject = (id, reason) => {
+    const isWebsite = websiteSubmissions.some(s => s.id === id || s.referenceNumber === id)
+    if (isWebsite && !rejectWebsite(id, reason)) { addToast('Could not reject this enrollment. Please try again.', 'error'); return }
+    const fields = { status: 'rejected', rejectionReason: reason, rejectedBy: user?.name || '', rejectedAt: new Date().toISOString() }
+    setEnrollments(prev => prev.map(e => e.id === id ? { ...e, ...fields } : e))
+    if (selectedEnrollment?.id === id) setSelectedEnrollment(prev => ({ ...prev, ...fields }))
+    addToast('Enrollment rejected.', 'success')
+    window.dispatchEvent(new CustomEvent('almirene_enrollment_updated'))
+  }
   const handleMarkPayment = (id) => {
     const enr = enrollments.find(e => e.id === id)
     if (!enr) return
@@ -1839,6 +1867,7 @@ export default function Enrollments() {
             onRecordPayment={handleMarkPayment}
             onAccountingDetail={handleViewAccountingDetail}
             onApprove={handleApprove}
+            onReject={handleReject}
           />
         )}
       </div>
@@ -1917,6 +1946,12 @@ export default function Enrollments() {
                     <CreditCard className="w-4 h-4" /> Record Payment
                   </button>
                 )}
+                {canApproveReject(selectedEnrollment) && selectedEnrollment.status !== 'approved' && selectedEnrollment.status !== 'rejected' && (
+                  <button onClick={() => handleReject(selectedEnrollment.id)}
+                    className="flex-1 sm:flex-none px-5 py-2.5 text-sm btn-cancel !text-[var(--color-error-text)] flex items-center justify-center gap-2 font-medium">
+                    <XCircle className="w-4 h-4" /> Reject
+                  </button>
+                )}
                 {canApproveReject(selectedEnrollment) && (
                   <button onClick={() => handleApprove(selectedEnrollment.id)}
                     className="flex-1 sm:flex-none px-5 py-2.5 text-sm bg-[var(--color-success)] text-[var(--color-success-contrast)] rounded-xl hover:bg-[var(--color-success-hover)] transition flex items-center justify-center gap-2 font-medium">
@@ -1930,7 +1965,11 @@ export default function Enrollments() {
                 )}
                 {selectedEnrollment.status === 'rejected' && (
                   <div className="px-3 py-1.5 rounded-lg text-sm font-medium flex items-center gap-1.5 bg-[var(--color-rejected-bg)] text-[var(--color-rejected-text)]">
-                    <XCircle className="w-4 h-4" /> Enrollment Rejected
+                    <XCircle className="w-4 h-4 flex-shrink-0" />
+                    <span>
+                      Enrollment Rejected
+                      {selectedEnrollment.rejectionReason && <span className="block text-xs font-normal">Reason: {selectedEnrollment.rejectionReason}{selectedEnrollment.rejectedBy ? ` · by ${selectedEnrollment.rejectedBy}` : ''}</span>}
+                    </span>
                   </div>
                 )}
                 {selectedEnrollment.status === 'payment_received' && !canApproveReject(selectedEnrollment) && (
@@ -1949,6 +1988,18 @@ export default function Enrollments() {
         </div>
       </ModalPortal>
       )}
+
+      <PromptDialog
+        open={!!rejectAsk}
+        title="Reject enrollment"
+        message="The reason is saved with the enrollment and shown in its details."
+        label="Reason for rejecting"
+        placeholder="e.g. Incomplete documents"
+        confirmLabel="Reject"
+        validate={(r) => r.length < 5 ? 'Please give a short reason (at least 5 characters).' : ''}
+        onConfirm={(reason) => { const id = rejectAsk.id; setRejectAsk(null); doReject(id, reason) }}
+        onCancel={() => setRejectAsk(null)}
+      />
 
       <ConfirmDialog open={confirm.open}
         title={confirm.type === 'approve' ? 'Approve Enrollment' : confirm.type === 'mark_payment' ? 'Record Payment' : 'Reject Enrollment'}

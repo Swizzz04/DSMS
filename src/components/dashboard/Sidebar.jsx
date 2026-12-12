@@ -6,7 +6,9 @@ import {
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 import { useAppConfig } from '../../context/AppConfigContext'
-import { getUserPermissions, getAllRoleDefinitions } from '../../config/appConfig'
+import { getUserPermissions, getAllRoleDefinitions, NAV_PRIORITY_BY_ROLE } from '../../config/appConfig'
+import { orderNav } from '../../utils/navOrder'
+import { campusIdsFor } from '../../utils/campusMatch'
 import { getPendingGuidanceCount, getMyGuidanceUpdateCount } from '../../utils/guidanceBridge'
 import SchoolLogo from '../SchoolLogo'
 
@@ -20,13 +22,15 @@ function getSchoolConfig() {
 
 // ── Helpers ───────────────────────────────────────────────────────
 // isBasicGrade / isCollegeGrade come from useAppConfig() (live grade lists)
-function computeBadges(user, { isBasicGrade, isCollegeGrade, currentSchoolYear }) {
+function computeBadges(user, { isBasicGrade, isCollegeGrade, currentSchoolYear, activeCampuses }) {
   if (!user) return {}
   const role   = user.role
   const campus = user.campus
+  // Exact match on the campus's name or key: "Carcar" must not also match "Carcar City Campus"
+  const ownCampus = campusIdsFor([user.campus, user.campusKey], activeCampuses)
   const campusMatch = (val) => {
     if (!val || campus === 'all') return true
-    return val === campus || val.includes(campus) || campus.includes(val)
+    return ownCampus.has(val)
   }
   const campusEnr = []
   let webSubs = []
@@ -125,13 +129,13 @@ function NavDot({ label }) {
 export default function Sidebar({ isOpen, toggleSidebar }) {
   const location = useLocation()
   const { user }  = useAuth()
-  const { isBasicGrade, isCollegeGrade, currentSchoolYear } = useAppConfig()
+  const { isBasicGrade, isCollegeGrade, currentSchoolYear, activeCampuses } = useAppConfig()
   const school    = getSchoolConfig()
   const [badges, setBadges] = useState({})
 
   const refreshBadges = useCallback(
-    () => setBadges(computeBadges(user, { isBasicGrade, isCollegeGrade, currentSchoolYear })),
-    [user, isBasicGrade, isCollegeGrade, currentSchoolYear]
+    () => setBadges(computeBadges(user, { isBasicGrade, isCollegeGrade, currentSchoolYear, activeCampuses })),
+    [user, isBasicGrade, isCollegeGrade, currentSchoolYear, activeCampuses]
   )
 
   useEffect(() => {
@@ -219,34 +223,9 @@ export default function Sidebar({ isOpen, toggleSidebar }) {
     attendance:                'Academic',
   }[id])
 
-  // Insert section dividers — one per section.
-  // The page list is not always in section order (a duty can append a page at the end, for
-  // example Clearance for a teacher), so items are grouped by section first. An item with no
-  // section joins the section of the item before it. The groups are then sorted alphabetically.
-  const itemsWithDividers = []
-  const sectionOrder = []
-  const bySection = {}
-  let currentSection = null
-  navItems.forEach((item, idx) => {
-    if (idx === 0) { itemsWithDividers.push(item); return }   // Dashboard stays on top
-    const sec = getSectionLabel(item.id) || currentSection
-    currentSection = sec
-    const key = sec || '__none__'
-    if (!bySection[key]) { bySection[key] = []; sectionOrder.push(key) }
-    bySection[key].push(item)
-  })
-  // Alphabetical: sections A–Z, and the pages inside each section A–Z by their label.
-  // Dashboard stays on top. Items with no section (if any) go last.
-  const byLabel = (a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' })
-  sectionOrder.sort((a, b) => {
-    if (a === '__none__') return 1
-    if (b === '__none__') return -1
-    return a.localeCompare(b, undefined, { sensitivity: 'base' })
-  })
-  sectionOrder.forEach(key => {
-    if (key !== '__none__') itemsWithDividers.push({ type: 'divider', label: key })
-    itemsWithDividers.push(...[...bySection[key]].sort(byLabel))
-  })
+  // Sections with their pages (utils/navOrder.js): the pages this role opens most lead, in the
+  // order set in NAV_PRIORITY_BY_ROLE (appConfig.js); everything else A–Z. Dashboard stays on top.
+  const itemsWithDividers = orderNav(navItems, getSectionLabel, NAV_PRIORITY_BY_ROLE[user?.role] || [])
 
   return (
     <>

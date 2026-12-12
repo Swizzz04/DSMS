@@ -11,7 +11,7 @@
  *   3. Hardcoded DEFAULT_PERMISSIONS  ← baseline, never changes without a deploy
  */
 
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import {
   Shield, RotateCcw, Save, Info, Check, ChevronDown, ChevronUp, Plus, Pencil, Trash2,
 } from 'lucide-react'
@@ -261,7 +261,7 @@ function RoleRow({ role, permissions, defaults, onChange, expanded, onToggle, cu
 // MAIN COMPONENT
 // ─────────────────────────────────────────────────────────────────────────────
 
-export default function RolePermissionsTab() {
+export default function RolePermissionsTab({ onDirtyChange }) {
   const { toasts, addToast, removeToast } = useToast()
   const { systemUsers } = useAppConfig()
 
@@ -292,6 +292,9 @@ export default function RolePermissionsTab() {
   })
 
   const [isDirty,        setIsDirty]        = useState(false)
+  // Settings asks before these edits are left (other tab, link, sign-out warning)
+  useEffect(() => { onDirtyChange?.(isDirty) }, [isDirty]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onDirtyChange?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const [expandedRole,   setExpandedRole]   = useState(null)   // accordion: one role card open at a time
   const [isSaving,       setIsSaving]       = useState(false)
   const [resetConfirm,   setResetConfirm]   = useState(false)

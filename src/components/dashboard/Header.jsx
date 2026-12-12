@@ -23,6 +23,7 @@ import { useAvatar } from '../../hooks/useAvatar'
 import ProfileModal from './ProfileModal'
 import { useAppConfig } from '../../context/AppConfigContext'
 import { useCampusFilter } from '../../context/CampusFilterContext'
+import { confirmLeave } from '../../utils/unsavedWork'
 
 // ── Dropdown visibility — uses .dropdown-in keyframe from index.css ─
 const dropdownVis = (open) =>
@@ -42,6 +43,8 @@ export default function Header({ toggleSidebar }) {
   const [avatar]    = useAvatar(user?.id)
   const { activeCampuses } = useAppConfig()
   const { campusFilter, setCampusFilter } = useCampusFilter()
+  // A page with unsaved edits for this campus (Settings, Attendance) asks before the switch
+  const switchCampus = (key) => { if (key !== campusFilter) confirmLeave(() => setCampusFilter(key), 'campus') }
 
   const selectedCampus = activeCampuses.find(c => c.key === campusFilter)
   const campusLabel    = selectedCampus ? selectedCampus.name : 'All Campuses'
@@ -121,7 +124,7 @@ export default function Header({ toggleSidebar }) {
                   ? (
                     <X
                       className="w-3.5 h-3.5 opacity-80 flex-shrink-0"
-                      onClick={e => { e.stopPropagation(); setCampusFilter('all') }}
+                      onClick={e => { e.stopPropagation(); switchCampus('all') }}
                     />
                   ) : (
                     <ChevronDown
@@ -166,7 +169,7 @@ export default function Header({ toggleSidebar }) {
                     label="All Campuses"
                     dotColor="var(--color-text-muted)"
                     isActive={campusFilter === 'all'}
-                    onClick={() => { setCampusFilter('all'); setShowCampusPicker(false) }}
+                    onClick={() => { setShowCampusPicker(false); switchCampus('all') }}
                   />
                   {/* Per-campus options */}
                   {activeCampuses.map((campus) => (
@@ -175,7 +178,7 @@ export default function Header({ toggleSidebar }) {
                       label={campus.name}
                       dotColor={'var(--color-primary)'}
                       isActive={campusFilter === campus.key}
-                      onClick={() => { setCampusFilter(campus.key); setShowCampusPicker(false) }}
+                      onClick={() => { setShowCampusPicker(false); switchCampus(campus.key) }}
                     />
                   ))}
                 </div>

@@ -15,7 +15,7 @@
  * No native selects / date inputs / window.confirm, colors from CSS variables only, no gradients.
  */
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import {
   Calendar, Plus, Edit, Check, Save, ChevronDown, Clock, Trash2, BookOpen, GraduationCap,
   RotateCcw, Info, Building2, Lock,
@@ -116,7 +116,7 @@ function NoCampusView({ currentYearsByCampus }) {
 // ─────────────────────────────────────────────────────────────────────────────
 function CampusSchoolYears({
   campusName,
-  years, hasOwnList, schoolWideYears, canSeeBoth, visibleDept, onDeptChange, onSave, onReset, addToast,
+  years, hasOwnList, schoolWideYears, canSeeBoth, visibleDept, onDeptChange, onSave, onReset, addToast, onDirtyChange,
 }) {
   const [edit, setEdit] = useState(() => clone(years))
   const [expandedSY, setExpandedSY] = useState(null)
@@ -129,6 +129,9 @@ function CampusSchoolYears({
   const [justSaved, setJustSaved] = useState(false)
 
   const dirty   = !sameLists(edit, years)
+  // Settings asks before this draft is left (other tab, link, campus switch, sign-out warning)
+  useEffect(() => { onDirtyChange?.(dirty) }, [dirty]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onDirtyChange?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const deptKey = visibleDept === 'college' ? 'college' : 'basicEd'
   const deptLabel = { basic_ed: 'Basic Education', college: 'College' }
   const sorted  = edit.slice().sort((a, b) => b.year.localeCompare(a.year))

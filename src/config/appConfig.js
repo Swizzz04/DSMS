@@ -2236,3 +2236,17 @@ export function buildCampusProgramsMap(campusesOverride, yearsFor) {
 // DEFAULT SUBJECTS — moved to ./defaultSubjects.js
 // ─────────────────────────────────────────────────────────────────────
 export { DEFAULT_BASIC_ED_SUBJECTS, DEFAULT_COLLEGE_SUBJECTS } from './defaultSubjects'
+// ── Sidebar order by role ────────────────────────────────────────────
+// The pages each role opens most, in order. Their section comes first in the sidebar and they lead
+// it; the rest of the sections and pages follow A–Z. A role not listed (including roles a school
+// adds itself) keeps the plain A–Z order. Page ids are the ones in ALL_PAGES.
+export const NAV_PRIORITY_BY_ROLE = {
+  teacher:           ['attendance', 'e-class-record', 'teacher-forms'],
+  registrar_basic:   ['enrollments', 'students', 'document-requests'],
+  registrar_college: ['enrollments', 'students', 'document-requests'],
+  accounting:        ['payments', 'enrollments', 'clearance'],
+  principal_basic:   ['subject-load', 'grade-change-requests', 'reports'],
+  program_head:      ['subject-load', 'grade-change-requests', 'reports'],
+  technical_admin:   ['settings'],
+  system_admin:      ['settings'],
+}

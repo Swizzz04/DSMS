@@ -406,3 +406,52 @@ export function getSubjectLoadStats(campusKey, schoolYear) {
 
   return { unassignedBasicEd, unassignedCollege, unassignedAdvisers }
 }
+/**
+ * The classes a teacher handles this school year at their campus, one entry per section + subject:
+ *   { subjectId, subjectName, gradeLevel, section, sectionNames?, sectionId, department: 'basicEd' | 'college' }
+ * Basic Ed: each subject load is listed for every section of its grade. College: each load as assigned.
+ * A load counts as the teacher's when its teacherId or teacherName matches. Used by Attendance
+ * and the teacher's dashboard (Today list).
+ */
+export function getTeacherClasses({ campusKey, schoolYear, user }) {
+  const syData = loadAll()?.[campusKey]?.[schoolYear]
+  if (!syData || !user) return []
+  const mine = (load) => load.teacherId === user.id || load.teacherName === user.name
+  const classes = []
+
+  ;(syData.basicEdLoads || []).forEach(load => {
+    if (!mine(load)) return
+    ;(syData.basicEdSections?.[load.gradeLevel] || []).forEach(sec => {
+      classes.push({
+        subjectId:    `${load.gradeLevel}_${load.subject}`,
+        subjectName:  load.subject,
+        gradeLevel:   load.gradeLevel,
+        section:      sec.displayName || sec.defaultName,
+        // both names, so a renamed section still finds the learners assigned under either
+        sectionNames: [sec.displayName, sec.defaultName].filter(Boolean),
+        sectionId:    sec.id,
+        department:   'basicEd',
+      })
+    })
+  })
+
+  ;(syData.collegeLoads || []).forEach(load => {
+    if (!mine(load)) return
+    classes.push({
+      subjectId:   `${load.program}_${load.yearLevel}_${load.subject}`,
+      subjectName: load.subject,
+      gradeLevel:  `${load.program} - ${load.yearLevel}`,
+      section:     load.sectionName || load.sectionId,
+      sectionId:   load.sectionId,
+      department:  'college',
+    })
+  })
+
+  const seen = new Set()
+  return classes.filter(c => {
+    const key = `${c.sectionId}_${c.subjectId}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}

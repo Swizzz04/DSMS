@@ -237,11 +237,13 @@ export function getWebsiteSubmissions() {
  * The first time a submission becomes 'approved' it is also given its permanent Student ID
  * (see generateStudentId). An ID already on the record is never changed or reissued.
  */
-export function updateSubmissionStatus(key, newStatus) {
+/** `extra`: fields saved with the change, e.g. { rejectionReason, rejectedBy, rejectedAt } */
+export function updateSubmissionStatus(key, newStatus, extra = {}) {
   try {
     const submissions = getWebsiteSubmissions()
     const idx = submissions.findIndex(s => s.referenceNumber === key || s.id === key)
     if (idx === -1) return false
+    Object.assign(submissions[idx], extra)
     submissions[idx].status    = newStatus
     submissions[idx].updatedAt = new Date().toISOString()
     if (newStatus === 'approved' && !submissions[idx].studentId) {

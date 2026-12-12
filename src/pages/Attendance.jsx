@@ -30,7 +30,10 @@ import SlidingTabs from '../components/SlidingTabs'
 import DatePicker   from '../components/DatePicker'
 import { SortTh, Pager, useTablePaging } from '../components/DataTable'
 import { getSectionRoster } from '../utils/rosterBridge'
-import { markUnsaved, clearUnsaved } from '../utils/unsavedWork'
+import { getTeacherClasses } from '../utils/subjectLoadBridge'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { markUnsaved, clearUnsaved, confirmLeave } from '../utils/unsavedWork'
+import useLeaveGuard from '../hooks/useLeaveGuard'
 import {
   getAttendance, getAttendanceByDate, saveBulkAttendance,
   isAttendanceRecorded, getRecordedDates, getTodayString,
@@ -370,8 +373,9 @@ function DailyEntry({ subject, campusKey, schoolYear, user, students, onSaved })
   const [baseline, setBaseline] = useState('')
   // After "All Present / All Absent": the marks before, so it can be undone
   const [undo, setUndo] = useState(null)            // { rows, status } | null
-  // Changing the date with unsaved marks asks first: the date asked for
-  const [pendingDate, setPendingDate] = useState(null)
+  // Leaving unsaved marks (another date, another class or tab, a sidebar link) asks first:
+  // { what: 'date' | 'page', go } while asking
+  const [leave, setLeave] = useState(null)
   const { toasts, addToast, removeToast } = useToast()
 
   const isCollege = subject.department === 'college'
@@ -431,9 +435,11 @@ function DailyEntry({ subject, campusKey, schoolYear, user, students, onSaved })
 
   const requestDate = (d) => {
     if (d === date) return
-    if (changed) setPendingDate(d)
+    if (changed) setLeave({ what: 'date', go: () => setDate(d) })
     else setDate(d)
   }
+  // Teachers' attendance doesn't follow the header campus, so a campus switch never asks
+  useLeaveGuard((reason) => reason !== 'campus' && changed, (go) => setLeave({ what: 'page', go }))
 
   const handleSave = () => {
     setSaving(true)
@@ -573,14 +579,14 @@ function DailyEntry({ subject, campusKey, schoolYear, user, students, onSaved })
 
       {/* Changing the date with unsaved marks */}
       <ConfirmDialog
-        open={!!pendingDate}
+        open={!!leave}
         danger
-        title="Change the date without saving?"
-        message={`Your marks for ${fmtShort(date)} are not saved yet. If you change the date, they will be lost.`}
-        confirmLabel="Change date"
+        title={leave?.what === 'date' ? 'Change the date without saving?' : 'Leave without saving?'}
+        message={`Your marks for ${fmtShort(date)} are not saved yet. If you ${leave?.what === 'date' ? 'change the date' : 'leave now'}, they will be lost.`}
+        confirmLabel={leave?.what === 'date' ? 'Change date' : 'Leave'}
         cancelLabel="Keep editing"
-        onConfirm={() => { const d = pendingDate; setPendingDate(null); setDate(d) }}
-        onCancel={() => setPendingDate(null)}
+        onConfirm={() => { const go = leave?.go; setLeave(null); go?.() }}
+        onCancel={() => setLeave(null)}
       />
 
       <ToastContainer toasts={toasts} removeToast={removeToast} />
@@ -614,60 +620,19 @@ export default function Attendance() {
 
   useEffect(() => { const t = setTimeout(() => setLoading(false), 150); return () => clearTimeout(t) }, [])
 
-  // Load teacher's subject loads (same pattern as Eclassrecord)
-  const subjectLoads = (() => {
-    try {
-      const raw      = localStorage.getItem('almirene_subject_loads')
-      if (!raw) return []
-      const all      = JSON.parse(raw)
-      const campData = all[campusKey]
-      if (!campData) return []
-      const syData   = campData[schoolYear]
-      if (!syData) return []
+  // The teacher's classes (subjectLoadBridge.js; the dashboard's Today list reads the same)
+  const subjectLoads = getTeacherClasses({ campusKey, schoolYear, user })
 
-      const loads = []
-
-      // Basic Ed loads
-      ;(syData.basicEdLoads || []).forEach(load => {
-        if (load.teacherId !== user?.id && load.teacherName !== user?.name) return
-        const sections = syData.basicEdSections?.[load.gradeLevel] || []
-        sections.forEach(sec => {
-          loads.push({
-            subjectId:   `${load.gradeLevel}_${load.subject}`,
-            subjectName: load.subject,
-            gradeLevel:  load.gradeLevel,
-            section:     sec.displayName || sec.defaultName,
-            // both names, so a renamed section still finds the learners assigned under either
-            sectionNames: [sec.displayName, sec.defaultName].filter(Boolean),
-            sectionId:   sec.id,
-            department:  'basicEd',
-          })
-        })
-      })
-
-      // College loads
-      ;(syData.collegeLoads || []).forEach(load => {
-        if (load.teacherId !== user?.id && load.teacherName !== user?.name) return
-        loads.push({
-          subjectId:   `${load.program}_${load.yearLevel}_${load.subject}`,
-          subjectName: load.subject,
-          gradeLevel:  `${load.program} - ${load.yearLevel}`,
-          section:     load.sectionName || load.sectionId,
-          sectionId:   load.sectionId,
-          department:  'college',
-        })
-      })
-
-      // Deduplicate by sectionId+subjectId
-      const seen = new Set()
-      return loads.filter(l => {
-        const key = `${l.sectionId}_${l.subjectId}`
-        if (seen.has(key)) return false
-        seen.add(key)
-        return true
-      })
-    } catch { return [] }
-  })()
+  // Opened from the dashboard's Today list: go straight to that class
+  const location = useLocation()
+  const navigate = useNavigate()
+  useEffect(() => {
+    const want = location.state?.openClass
+    if (!want) return
+    const found = subjectLoads.find(l => l.sectionId === want.sectionId && l.subjectId === want.subjectId)
+    if (found) { setSelectedSubject(found); setActiveTab('entry') }
+    navigate(location.pathname, { replace: true, state: null })   // a refresh doesn't reopen it
+  }, [location.state]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The class's learners, from the one shared roster (rosterBridge.js): Basic Ed by grade + section
   // + school year, college by program-year + school year. Before, every approved learner of the
@@ -713,7 +678,7 @@ export default function Attendance() {
       <div className="page-enter space-y-5">
         {/* Back + title */}
         <div className="flex items-start gap-3">
-          <button onClick={() => setSelectedSubject(null)}
+          <button onClick={() => confirmLeave(() => setSelectedSubject(null))}
             className="mt-1 p-2 rounded-lg hover:bg-[var(--color-bg-subtle)] transition text-[var(--color-text-muted)]">
             <ArrowLeft size={18} />
           </button>
@@ -728,7 +693,7 @@ export default function Attendance() {
         </div>
 
         {/* Tabs */}
-        <SlidingTabs variant="pill" tabs={tabs} value={activeTab} onChange={setActiveTab} ariaLabel="Attendance sections" />
+        <SlidingTabs variant="pill" tabs={tabs} value={activeTab} onChange={(t) => { if (t !== activeTab) confirmLeave(() => setActiveTab(t)) }} ariaLabel="Attendance sections" />
 
         {activeTab === 'entry' && (
           <DailyEntry

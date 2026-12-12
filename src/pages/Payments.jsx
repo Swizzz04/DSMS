@@ -6,7 +6,9 @@ import {
   TrendingUp, Banknote, X, CreditCard, Printer, Plus, Calendar,
   FileText, Users, Filter, Tag, Building2
 } from 'lucide-react'
+import { useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { filterFromUrl } from '../utils/listFilterParam'
 import { useAppConfig } from '../context/AppConfigContext'
 import { useCampusFilter } from '../context/CampusFilterContext'
 import { exportToExcel, exportMultipleSheets } from '../utils/exportToExcel'
@@ -1596,6 +1598,7 @@ function PaymentsListTable({ items, showCampus, resetKey, onView, onPay }) {
 }
 
 export default function Payments() {
+  const location = useLocation()
   const { user } = useAuth()
   const { activeCampuses, getSchoolYearLabel, getSchoolYearsForCampusName, campusProgramsMap, isBasicGrade, isCollegeGrade, basicEdGroups: configBasicEdGroups, getProgramYearLevels: configProgramYears } = useAppConfig()
 
@@ -1645,7 +1648,9 @@ export default function Payments() {
   const [searchQuery, setSearchQuery]               = useState('')
   const [deptFilter, setDeptFilter]                 = useState('all')
   const [yearFilter, setYearFilter]                 = useState('all')
-  const [statusFilter, setStatusFilter]             = useState('all')
+  // A dashboard card can open this page filtered: /payments?status=overdue (or balance)
+  const [statusFilter, setStatusFilter]             = useState(() =>
+    filterFromUrl(location.search, 'status', ['paid', 'partial', 'overdue', 'balance'], 'all'))
   const [gradeLevelFilter, setGradeLevelFilter]     = useState('all')
   const [selectedPayment, setSelectedPayment]       = useState(null)
   const [showModal, setShowModal]                   = useState(false)
@@ -1935,7 +1940,7 @@ export default function Payments() {
       (deptFilter === 'college' && isCollegeGrade(p.gradeLevel))
     ) &&
     (yearFilter === 'all' || p.gradeLevel === yearFilter) &&
-    (statusFilter === 'all' || p.status === statusFilter) &&
+    (statusFilter === 'all' || p.status === statusFilter || (statusFilter === 'balance' && p.status !== 'paid')) &&
     (!baseCampusFilter || p.campus === baseCampusFilter) &&
     (gradeLevelFilter === 'all' || p.gradeLevel === gradeLevelFilter || p.gradeLevel.startsWith(gradeLevelFilter + ' -'))
   )
@@ -2062,6 +2067,7 @@ export default function Payments() {
                     { value: 'paid',    label: 'Paid'    },
                     { value: 'partial', label: 'Partial' },
                     { value: 'overdue', label: 'Overdue' },
+                    { value: 'balance', label: 'With balance' },
                   ]}
                 />
               </div>

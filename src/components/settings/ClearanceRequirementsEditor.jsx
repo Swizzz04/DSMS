@@ -500,7 +500,7 @@ function ReasonModal({ initial, isNew, existingIds, otherLabels, onSave, onClose
 // MAIN COMPONENT
 // ─────────────────────────────────────────────────────────────────────────────
 
-export default function ClearanceRequirementsEditor({ campusKey, campusName }) {
+export default function ClearanceRequirementsEditor({ campusKey, campusName, onDirtyChange }) {
   const { user } = useAuth()
   const { systemUsers } = useAppConfig()
   const { toasts, addToast, removeToast } = useToast()
@@ -535,6 +535,10 @@ export default function ClearanceRequirementsEditor({ campusKey, campusName }) {
 
   const dirtyOf  = (id) => !same(drafts[id], saved[id])
   const isDirty  = dirtyOf(scope)
+  // Any department with unsaved edits (Settings asks before they are left)
+  const anyDirty = Object.keys(drafts).some(dirtyOf)
+  useEffect(() => { onDirtyChange?.(anyDirty) }, [anyDirty]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => onDirtyChange?.(false), []) // eslint-disable-line react-hooks/exhaustive-deps
   const isCustom = hasCustomClearanceRequirements(scope, campusKey) || hasCustomClearanceReasons(scope, campusKey)
 
   // Refs let the storage listener compare without re-subscribing on every keystroke
