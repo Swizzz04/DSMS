@@ -30,6 +30,7 @@ import SlidingTabs from '../components/SlidingTabs'
 import DatePicker   from '../components/DatePicker'
 import { SortTh, Pager, useTablePaging } from '../components/DataTable'
 import { getSectionRoster } from '../utils/rosterBridge'
+import { markUnsaved, clearUnsaved } from '../utils/unsavedWork'
 import {
   getAttendance, getAttendanceByDate, saveBulkAttendance,
   isAttendanceRecorded, getRecordedDates, getTodayString,
@@ -419,6 +420,15 @@ function DailyEntry({ subject, campusKey, schoolYear, user, students, onSaved })
   // Unsaved: the marks on screen differ from those loaded or saved. A day not recorded yet is
   // never "finished" just because everyone starts as Present: it shows "Not saved yet".
   const changed = rows.length > 0 && marksOf(rows) !== baseline
+  // Listed for the sign-out warning while marks are unsaved; removed on save, reload or close
+  const unsavedKey = `attendance:${subject.sectionId}:${subject.subjectId}`
+  const unsavedLabel = `Attendance for ${subject.gradeLevel} – ${subject.section}, ${fmtShort(date)}`
+  useEffect(() => {
+    if (changed) markUnsaved(unsavedKey, unsavedLabel)
+    else clearUnsaved(unsavedKey)
+  }, [changed, unsavedKey, unsavedLabel])
+  useEffect(() => () => clearUnsaved(unsavedKey), [unsavedKey])
+
   const requestDate = (d) => {
     if (d === date) return
     if (changed) setPendingDate(d)
