@@ -3,7 +3,7 @@ import {
   BarChart2, TrendingUp, Download, Calendar, DollarSign,
   Users, CheckCircle, Clock, ChevronDown, BookOpen,
   GraduationCap, ArrowUpRight, FileText, Filter, Search,
-  Eye, Printer, X, Receipt, Tag, CreditCard, History, AlertCircle
+  Eye, Printer, X, Receipt, Tag, CreditCard, History, AlertCircle, Banknote, Landmark
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useAppConfig } from '../context/AppConfigContext'
@@ -549,7 +549,9 @@ function MethodBreakdown({ transactions }) {
           <div key={method}>
             <div className="flex items-center justify-between mb-1">
               <div className="flex items-center gap-2">
-                <span className="text-lg">{method === 'Cash' ? '💵' : '🏦'}</span>
+                {method === 'Cash'
+                  ? <Banknote className="w-4 h-4 text-[var(--color-success-text)]" aria-hidden="true" />
+                  : <Landmark className="w-4 h-4 text-[var(--color-info-text)]" aria-hidden="true" />}
                 <span className="text-sm font-medium text-[var(--color-text-primary)]">{method}</span>
                 <span className="text-xs text-[var(--color-text-muted)]">{data.count} transaction{data.count !== 1 ? 's' : ''}</span>
               </div>

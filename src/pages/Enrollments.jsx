@@ -1173,7 +1173,7 @@ function EnrollmentList({
             {rows.map(e => (
               <tr key={e.id}
                 onClick={() => openRow(e)}
-                className={`table-row ${rowIsOpenable(e) ? 'cursor-pointer' : ''} ${e.status === 'approved' || e.status === 'rejected' ? 'opacity-70' : ''}`}>
+                className={`table-row ${rowIsOpenable(e) ? 'cursor-pointer' : ''} ${e.status === 'approved' || e.status === 'rejected' ? 'bg-[var(--color-bg-subtle)]' : ''}`}>
                 <td className="td">
                   <span className="block text-sm font-mono font-medium text-[var(--color-primary-readable)]">{e.referenceNumber}</span>
                   {e.source === 'website' && <span className="inline-flex mt-0.5"><OnlineTag /></span>}
@@ -1397,12 +1397,9 @@ export default function Enrollments() {
   const { campusFilter } = useCampusFilter()
   const [loading, setLoading] = useState(true)
 
-  useEffect(() => { const t = setTimeout(() => setLoading(false), 150); return () => clearTimeout(t) }, [])
-  useEffect(() => {
-    setLoading(true); setGradeLevelFilter('all')
-    const t = setTimeout(() => setLoading(false), 100)
-    return () => clearTimeout(t)
-  }, [campusFilter])
+  // The data is read from this browser at once, so the skeleton shows only for the first paint
+  useEffect(() => { setLoading(false) }, [])
+  useEffect(() => { setGradeLevelFilter('all') }, [campusFilter])
 
   useEffect(() => {
     if (location.state?.openEnrollment) {
@@ -1639,37 +1636,35 @@ export default function Enrollments() {
 
   const confirmAction = () => {
     setActionLoading(true)
-    setTimeout(() => {
-      let newStatus
-      if (confirm.type === 'approve')           newStatus = 'approved'
-      else if (confirm.type === 'reject')       newStatus = 'rejected'
-      else if (confirm.type === 'mark_payment') newStatus = 'payment_received'
+    let newStatus
+    if (confirm.type === 'approve')           newStatus = 'approved'
+    else if (confirm.type === 'reject')       newStatus = 'rejected'
+    else if (confirm.type === 'mark_payment') newStatus = 'payment_received'
 
-      // Save first (the bridge issues the Student ID on approval), then update the screen
-      const isWebsite = websiteSubmissions.some(s => s.id === confirm.id || s.referenceNumber === confirm.id)
-      let placement = null
-      if (isWebsite) {
-        if (confirm.type === 'approve')           placement = approveWebsite(confirm.id)
-        else if (confirm.type === 'reject')       rejectWebsite(confirm.id)
-        else if (confirm.type === 'mark_payment') markPaidWebsite(confirm.id)
-      }
-      const issuedId = confirm.type === 'approve' && isWebsite ? getSubmissionStudentId(confirm.id) : ''
+    // Save first (the bridge issues the Student ID on approval), then update the screen
+    const isWebsite = websiteSubmissions.some(s => s.id === confirm.id || s.referenceNumber === confirm.id)
+    let placement = null
+    if (isWebsite) {
+      if (confirm.type === 'approve')           placement = approveWebsite(confirm.id)
+      else if (confirm.type === 'reject')       rejectWebsite(confirm.id)
+      else if (confirm.type === 'mark_payment') markPaidWebsite(confirm.id)
+    }
+    const issuedId = confirm.type === 'approve' && isWebsite ? getSubmissionStudentId(confirm.id) : ''
 
-      setEnrollments(prev => prev.map(e => e.id === confirm.id ? { ...e, status: newStatus, ...(issuedId ? { studentId: issuedId } : {}) } : e))
-      if (selectedEnrollment?.id === confirm.id) setSelectedEnrollment(prev => ({ ...prev, status: newStatus, ...(issuedId ? { studentId: issuedId } : {}) }))
+    setEnrollments(prev => prev.map(e => e.id === confirm.id ? { ...e, status: newStatus, ...(issuedId ? { studentId: issuedId } : {}) } : e))
+    if (selectedEnrollment?.id === confirm.id) setSelectedEnrollment(prev => ({ ...prev, status: newStatus, ...(issuedId ? { studentId: issuedId } : {}) }))
 
-      const placedNote = placement?.placed
-        ? ` · Section ${placement.section}${placement.opened ? ' (new section opened)' : ''}`
-        : ''
-      const toastMsg = {
-        approve:      (issuedId ? `Enrollment approved! Student ID ${issuedId}` : 'Enrollment approved! ✓') + placedNote,
-        reject:       'Enrollment rejected.',   // (Reject now goes through doReject)
-        mark_payment: 'Payment recorded — registrar has been notified.'
-      }
-      addToast(toastMsg[confirm.type], confirm.type === 'approve' ? 'success' : confirm.type === 'mark_payment' ? 'success' : 'error')
-      window.dispatchEvent(new CustomEvent('almirene_enrollment_updated'))
-      setConfirm({ open: false, type: null, id: null }); setActionLoading(false)
-    }, 800)
+    const placedNote = placement?.placed
+      ? ` · Section ${placement.section}${placement.opened ? ' (new section opened)' : ''}`
+      : ''
+    const toastMsg = {
+      approve:      (issuedId ? `Enrollment approved! Student ID ${issuedId}` : 'Enrollment approved! ✓') + placedNote,
+      reject:       'Enrollment rejected.',   // (Reject now goes through doReject)
+      mark_payment: 'Payment recorded — registrar has been notified.'
+    }
+    addToast(toastMsg[confirm.type], confirm.type === 'approve' ? 'success' : confirm.type === 'mark_payment' ? 'success' : 'error')
+    window.dispatchEvent(new CustomEvent('almirene_enrollment_updated'))
+    setConfirm({ open: false, type: null, id: null }); setActionLoading(false)
   }
 
   const handleExport = () => {

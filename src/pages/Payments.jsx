@@ -549,16 +549,14 @@ function RecordPaymentModal({ payment, onClose, onSave, recordedBy }) {
   const handleSave = () => {
     if (!validate()) return
     setSaving(true)
-    setTimeout(() => {
-      onSave({
-        amount:     parseAmount(amount),
-        method,
-        orNumber:   orNumber.trim(),
-        notes:      notes.trim(),
-        paymentFor: paymentFor.length > 0 ? paymentFor : ['tuition'],
-        date:       new Date().toISOString()
-      })
-    }, 600)
+    onSave({
+      amount:     parseAmount(amount),
+      method,
+      orNumber:   orNumber.trim(),
+      notes:      notes.trim(),
+      paymentFor: paymentFor.length > 0 ? paymentFor : ['tuition'],
+      date:       new Date().toISOString()
+    })
   }
 
   const paidPct = payment.totalFee > 0 ? Math.round((payment.amountPaid / payment.totalFee) * 100) : 0
@@ -1719,8 +1717,7 @@ export default function Payments() {
         // Always replace — otherwise switching to a campus with no payments keeps showing the previous list
         setPayments(paid)
       } catch {}
-      const t = setTimeout(() => setLoading(false), 100)
-      return () => clearTimeout(t)
+      setLoading(false)
     }
     load()
     const handleStorage = (e) => {
@@ -1742,11 +1739,7 @@ export default function Payments() {
       return fresh || prev
     })
   }, [payments])
-  useEffect(() => {
-    setLoading(true); setGradeLevelFilter('all')
-    const t = setTimeout(() => setLoading(false), 100)
-    return () => clearTimeout(t)
-  }, [campusFilter])
+  useEffect(() => { setGradeLevelFilter('all') }, [campusFilter])
 
   if (loading) return <PageSkeleton title="Payments" />
 
