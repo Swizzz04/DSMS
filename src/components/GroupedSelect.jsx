@@ -199,6 +199,11 @@ export default function GroupedSelect({
   const ariaPass = Object.fromEntries(Object.entries(rest).filter(([k]) => k.startsWith('aria-')))
   const [open, setOpen]     = useState(false)
   const [active, setActive] = useState(-1)       // index in `flat` of the highlighted option
+  // The highlight is drawn only while the keyboard moves it. With the mouse, options look as they
+  // always did (a soft grey on hover); the highlight just follows the mouse quietly.
+  const [byKeyboard, setByKeyboard] = useState(false)
+  const activeCls = (i) => (byKeyboard && active === i
+    ? 'bg-[var(--color-bg-subtle)] ring-1 ring-inset ring-[color:var(--color-focus-ring)]' : '')
   const triggerRef          = useRef(null)
   const panelRef            = useRef(null)
   const typed               = useRef({ text: '', at: 0 })
@@ -318,8 +323,9 @@ export default function GroupedSelect({
     return () => cancelAnimationFrame(raf)
   }, [open])
 
-  const openDropdown = (at) => {
+  const openDropdown = (at, viaKeyboard = false) => {
     updatePos()
+    setByKeyboard(viaKeyboard)
     const current = indexOf(value)
     setActive(at ?? (current >= 0 && !flat[current].disabled ? current : firstEnabled()))
     setOpen(true)
@@ -347,13 +353,14 @@ export default function GroupedSelect({
     if (!open) {
       if (k === 'ArrowDown' || k === 'ArrowUp' || k === 'Enter' || k === ' ' || k === 'Home' || k === 'End') {
         e.preventDefault()
-        openDropdown(k === 'Home' ? firstEnabled() : k === 'End' ? lastEnabled() : undefined)
+        openDropdown(k === 'Home' ? firstEnabled() : k === 'End' ? lastEnabled() : undefined, true)
       } else if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && /\S/.test(k)) {
         const i = typeAhead(k)
-        if (i >= 0) openDropdown(i)
+        if (i >= 0) openDropdown(i, true)
       }
       return
     }
+    if (['ArrowDown', 'ArrowUp', 'Home', 'End', 'PageDown', 'PageUp'].includes(k) || (k.length === 1 && /\S/.test(k))) setByKeyboard(true)
     if (k === 'ArrowDown')      { e.preventDefault(); setActive(i => step(i, 1)) }
     else if (k === 'ArrowUp')   { e.preventDefault(); if (e.altKey) { if (active >= 0) select(flat[active].value) } else setActive(i => step(i, -1)) }
     else if (k === 'Home')      { e.preventDefault(); setActive(firstEnabled()) }
@@ -437,12 +444,12 @@ export default function GroupedSelect({
               aria-selected={value === 'all'}
               onMouseDown={e => e.preventDefault()}
               onClick={() => select('all')}
-              onMouseEnter={() => setActive(0)}
+              onMouseEnter={() => { setByKeyboard(false); setActive(0) }}
               className={`w-full text-left px-4 py-2.5 text-sm transition-colors cursor-pointer
                 ${value === 'all'
                   ? 'bg-primary/10 text-[var(--color-primary-readable)] font-semibold'
                   : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)]'
-                } ${active === 0 ? 'ring-2 ring-inset ring-[color:var(--color-focus-ring)]' : ''}`}
+                } ${activeCls(0)}`}
             >
               {allText}
             </div>
@@ -477,14 +484,14 @@ export default function GroupedSelect({
                       aria-disabled={optDisabled || undefined}
                       onMouseDown={e => e.preventDefault()}
                       onClick={() => { if (!optDisabled) select(optValue) }}
-                      onMouseEnter={() => { if (!optDisabled) setActive(i) }}
+                      onMouseEnter={() => { setByKeyboard(false); if (!optDisabled) setActive(i) }}
                       className={`w-full text-left px-4 py-2.5 text-sm transition-colors
                         ${optDisabled
                           ? 'text-[var(--color-text-muted)] opacity-60 cursor-not-allowed'
                           : value === optValue
                             ? 'bg-primary/10 text-[var(--color-primary-readable)] font-semibold cursor-pointer'
                             : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-subtle)] cursor-pointer'
-                        } ${active === i ? 'ring-2 ring-inset ring-[color:var(--color-focus-ring)]' : ''}`}
+                        } ${activeCls(i)}`}
                     >
                       {optLabel}
                     </div>
