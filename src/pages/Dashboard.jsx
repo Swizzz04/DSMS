@@ -36,6 +36,7 @@ import {
 } from 'chart.js'
 import { getSubmissionDueDate, getPaymentStatus, getCampusScope, getUserPermissions } from '../config/appConfig'
 import TeacherToday from '../components/dashboard/TeacherToday'
+import { chartSummary } from '../utils/chartSummary'
 import { useAuth } from '../context/AuthContext'
 import { useCampusFilter } from '../context/CampusFilterContext'
 import { useAppConfig } from '../context/AppConfigContext'
@@ -640,17 +641,17 @@ export default function Dashboard() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="card p-5">
             <h3 className="text-sm font-bold text-[var(--color-text-primary)] mb-4">Students by Campus & Department</h3>
-            <div style={{ height: 260 }}><Bar data={studentBarData} options={barOptions} /></div>
+            <div style={{ height: 260 }} role="img" aria-label={chartSummary('Students by campus and department', studentBarData)}><Bar data={studentBarData} options={barOptions} /></div>
           </div>
           <div className="card p-5">
             <h3 className="text-sm font-bold text-[var(--color-text-primary)] mb-4">Income Distribution by Campus</h3>
-            <div style={{ height: 260 }}><Doughnut data={incomeData} options={doughnutOptions} /></div>
+            <div style={{ height: 260 }} role="img" aria-label={chartSummary('Income distribution by campus', incomeData)}><Doughnut data={incomeData} options={doughnutOptions} /></div>
           </div>
         </div>
 
         <div className="card p-5">
           <h3 className="text-sm font-bold text-[var(--color-text-primary)] mb-4">Enrollments per Campus</h3>
-          <div style={{ height: 220 }}><Bar data={enrollBarData} options={{ ...barOptions, plugins: { ...barOptions.plugins, legend: { display: false } } }} /></div>
+          <div style={{ height: 220 }} role="img" aria-label={chartSummary('Enrollments per campus', enrollBarData)}><Bar data={enrollBarData} options={{ ...barOptions, plugins: { ...barOptions.plugins, legend: { display: false } } }} /></div>
         </div>
       </div>
     )
@@ -823,7 +824,8 @@ export default function Dashboard() {
             </h3>
           </div>
           <p className="text-caption text-[var(--color-text-muted)] mb-4">{campusLabel}</p>
-          <div style={{ height: 200 }} className="flex items-center justify-center">
+          <div style={{ height: 200 }} className="flex items-center justify-center"
+            {...(enrTotal > 0 ? { role: 'img', 'aria-label': chartSummary('Enrollment status', enrStatusChartData) } : {})}>
             {enrTotal > 0
               ? <Doughnut data={enrStatusChartData} options={pieOpts} />
               : <p className="text-small text-[var(--color-text-muted)]">No enrollment data</p>
@@ -841,7 +843,7 @@ export default function Dashboard() {
               </h3>
             </div>
             <p className="text-caption text-[var(--color-text-muted)] mb-4">{yearLabel}</p>
-            <div style={{ height: 200 }}>
+            <div style={{ height: 200 }} role="img" aria-label={chartSummary('Students and enrollments by campus', campusBarData)}>
               <Bar data={campusBarData} options={baseOpts} />
             </div>
           </div>
@@ -856,7 +858,7 @@ export default function Dashboard() {
             <p className="text-caption text-[var(--color-text-muted)] mb-4">
               {campusLabel} · {yearLabel}
             </p>
-            <div style={{ height: 200 }}>
+            <div style={{ height: 200 }} role="img" aria-label={chartSummary('Revenue vs outstanding', revenueBarData)}>
               <Bar
                 data={revenueBarData}
                 options={{
@@ -1063,7 +1065,7 @@ export default function Dashboard() {
             <p className="text-small font-semibold text-[var(--color-text-primary)] mb-3">
               Revenue by Campus
             </p>
-            <div style={{ height: 160 }}>
+            <div style={{ height: 160 }} role="img" aria-label={chartSummary('Revenue by campus', revenueBarData)}>
               <Bar
                 data={revenueBarData}
                 options={{

@@ -1395,7 +1395,7 @@ function ActivitySetupModal({ activities, framework, columns, onSave, onClose })
               <h3 className="text-sm font-bold text-[var(--color-text-primary)]">Configure Activities</h3>
               <p className="text-[10px] text-[var(--color-text-muted)] mt-0.5">Set up quizzes, tasks, and exams with their highest possible scores</p>
             </div>
-            <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
+            <button aria-label="Close" onClick={onClose} className="p-1.5 rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
               <X className="w-4 h-4 text-[var(--color-text-muted)]" />
             </button>
           </div>

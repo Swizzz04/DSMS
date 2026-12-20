@@ -26,10 +26,11 @@ import { useCampusFilter } from '../../context/CampusFilterContext'
 import { confirmLeave } from '../../utils/unsavedWork'
 
 // ── Dropdown visibility — uses .dropdown-in keyframe from index.css ─
+// Closed menus are also invisible, so Tab and screen readers skip their hidden items
 const dropdownVis = (open) =>
   open
     ? 'dropdown-in pointer-events-auto opacity-100'
-    : 'pointer-events-none opacity-0'
+    : 'pointer-events-none opacity-0 invisible'
 
 // Campus dot colors — brand-first palette, one per campus slot
 export default function Header({ toggleSidebar }) {
@@ -61,6 +62,19 @@ export default function Header({ toggleSidebar }) {
     return () => document.removeEventListener('mousedown', handler)
   }, [])
 
+  // Esc closes an open menu and puts focus back on the button that opened it
+  useEffect(() => {
+    if (!showDropdown && !showCampusPicker) return
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return
+      const ref = showDropdown ? dropdownRef : campusRef
+      setShowDropdown(false); setShowCampusPicker(false)
+      ref.current?.querySelector('button[aria-expanded]')?.focus()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [showDropdown, showCampusPicker])
+
   return (
     <>
       {/* ── Header bar ─────────────────────────────────────────── */}
@@ -75,6 +89,7 @@ export default function Header({ toggleSidebar }) {
         {/* Hamburger — mobile only */}
         <button
           onClick={toggleSidebar}
+          data-menu-button
           aria-label="Open menu"
           className="icon-btn transition-colors lg:hidden"
           style={{ color: 'var(--color-text-secondary)' }}
@@ -322,7 +337,7 @@ function DropdownAction({ icon, label, onClick, danger = false }) {
     <button
       onClick={onClick}
       className="w-full flex items-center gap-3 px-4 py-3 text-sm transition-colors"
-      style={{ color: danger ? 'var(--color-error)' : 'var(--color-text-secondary)' }}
+      style={{ color: danger ? 'var(--color-error-text)' : 'var(--color-text-secondary)' }}
       onMouseEnter={e => {
         e.currentTarget.style.backgroundColor = danger
           ? 'var(--color-error-light)'

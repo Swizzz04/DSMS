@@ -391,7 +391,7 @@ function ReceiptModal({ enrollment, paymentData, cashierName, schoolYear, onClos
                 <p className="text-xs text-[var(--color-text-muted)]">{studentName} · OR# {paymentData.orNumber}</p>
               </div>
             </div>
-            <button onClick={onClose} className="p-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
+            <button aria-label="Close" onClick={onClose} className="p-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
               <X className="w-5 h-5"/>
             </button>
           </div>
@@ -460,7 +460,7 @@ function AccountingDetailDrawer({ enrollment, onClose, onPrintReceipt, cashierNa
                 </div>
               </div>
             </div>
-            <button onClick={onClose} className="p-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition flex-shrink-0">
+            <button aria-label="Close" onClick={onClose} className="p-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition flex-shrink-0">
               <X className="w-5 h-5"/>
             </button>
           </div>
@@ -844,7 +844,7 @@ function FeeAssessmentModal({ enrollment, campusDiscounts, feeStructure, onConfi
               </p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition flex-shrink-0">
+          <button aria-label="Close" onClick={onClose} className="p-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition flex-shrink-0">
             <X className="w-5 h-5"/>
           </button>
         </div>
@@ -1008,7 +1008,7 @@ function FeeAssessmentModal({ enrollment, campusDiscounts, feeStructure, onConfi
             Cancel
           </button>
           <button onClick={handleConfirm}
-            className="flex-1 flex items-center justify-center gap-2 py-2.5 text-sm bg-[var(--color-success)] text-[var(--color-text-inverse)] rounded-xl border border-[var(--color-success)] hover:opacity-90 transition font-semibold shadow-sm">
+            className="flex-1 flex items-center justify-center gap-2 py-2.5 text-sm bg-[var(--color-success-solid)] text-[var(--color-text-inverse)] rounded-xl border border-[var(--color-success-solid)] hover:opacity-90 transition font-semibold shadow-sm">
             <CheckCircle className="w-4 h-4"/> Confirm Payment & Update Status
           </button>
         </div>
@@ -1489,6 +1489,13 @@ export default function Enrollments() {
     (user?.role === 'registrar_college' && e.status === 'payment_received' && isCollegeGrade(e.enrollment.gradeLevel))
 
   const handleApprove     = (id) => setConfirm({ open: true, type: 'approve',      id })
+  // Approve names the learner and says what happens next
+  const approveMessage = (e) => {
+    if (!e) return 'Approve this enrollment?'
+    const name = [e.student?.firstName, e.student?.lastName].filter(Boolean).join(' ') || 'this learner'
+    const grade = e.enrollment?.gradeLevel ? ` for ${e.enrollment.gradeLevel}` : ''
+    return `Approve ${name}${grade}? A student ID will be issued and the learner placed in a section where there's room. This can't be undone from here.`
+  }
   // Reject asks for the reason first (PromptDialog); it can't be left empty
   const handleReject      = (id) => setRejectAsk({ id })
   const doReject = (id, reason) => {
@@ -1656,7 +1663,7 @@ export default function Enrollments() {
         : ''
       const toastMsg = {
         approve:      (issuedId ? `Enrollment approved! Student ID ${issuedId}` : 'Enrollment approved! ✓') + placedNote,
-        reject:       'Enrollment rejected.',
+        reject:       'Enrollment rejected.',   // (Reject now goes through doReject)
         mark_payment: 'Payment recorded — registrar has been notified.'
       }
       addToast(toastMsg[confirm.type], confirm.type === 'approve' ? 'success' : confirm.type === 'mark_payment' ? 'success' : 'error')
@@ -1895,7 +1902,7 @@ export default function Enrollments() {
                   </div>
                 </div>
               </div>
-              <button onClick={() => setShowModal(false)} className="icon-btn-ghost"><X className="w-5 h-5" /></button>
+              <button aria-label="Close" onClick={() => setShowModal(false)} className="icon-btn-ghost"><X className="w-5 h-5" /></button>
             </div>
             <div className="overflow-y-auto flex-1 p-5 space-y-4">
               <div className="flex flex-wrap items-center gap-2">
@@ -1954,7 +1961,7 @@ export default function Enrollments() {
                 )}
                 {canApproveReject(selectedEnrollment) && (
                   <button onClick={() => handleApprove(selectedEnrollment.id)}
-                    className="flex-1 sm:flex-none px-5 py-2.5 text-sm bg-[var(--color-success)] text-[var(--color-success-contrast)] rounded-xl hover:bg-[var(--color-success-hover)] transition flex items-center justify-center gap-2 font-medium">
+                    className="flex-1 sm:flex-none px-5 py-2.5 text-sm bg-[var(--color-success-solid)] text-[var(--color-success-contrast)] rounded-xl hover:bg-[var(--color-success-solid-hover)] transition flex items-center justify-center gap-2 font-medium">
                     <CheckCircle className="w-4 h-4" /> Approve Enrollment
                   </button>
                 )}
@@ -2003,7 +2010,7 @@ export default function Enrollments() {
 
       <ConfirmDialog open={confirm.open}
         title={confirm.type === 'approve' ? 'Approve Enrollment' : confirm.type === 'mark_payment' ? 'Record Payment' : 'Reject Enrollment'}
-        message={confirm.type === 'approve' ? 'Are you sure you want to approve this enrollment?' : 'Are you sure you want to reject this enrollment?'}
+        message={confirm.type === 'approve' ? approveMessage(enrollments.find(e => e.id === confirm.id)) : 'Are you sure you want to reject this enrollment?'}
         confirmLabel={confirm.type === 'approve' ? 'Approve' : confirm.type === 'mark_payment' ? 'Record Payment' : 'Reject'}
         danger={confirm.type !== 'approve' && confirm.type !== 'mark_payment'}
         loading={actionLoading} onConfirm={confirmAction}
@@ -2057,7 +2064,7 @@ export default function Enrollments() {
 function Pill({ label, onRemove }) {
   return (
     <span className="inline-flex items-center gap-1 px-2 py-1 bg-primary/10 text-[var(--color-primary-readable)] dark:bg-primary/20 text-xs font-medium rounded-full">
-      {label}<button onClick={onRemove} className="hover:text-[var(--color-primary-hover)] transition"><X className="w-3 h-3" /></button>
+      {label}<button aria-label={`Remove filter: ${label}`} onClick={onRemove} className="hover:text-[var(--color-primary-hover)] transition"><X className="w-3 h-3" /></button>
     </span>
   )
 }

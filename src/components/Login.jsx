@@ -23,7 +23,6 @@ export default function Login({ onLoginSuccess, error, loading = false }) {
   const [email,        setEmail]        = useState('')
   const [password,     setPassword]     = useState('')
   const [showPassword, setShowPassword] = useState(false)
-  const [rememberMe,   setRememberMe]   = useState(false)
   const school = getSchoolConfig()
 
   const handleSubmit = (e) => {
@@ -202,7 +201,7 @@ export default function Login({ onLoginSuccess, error, loading = false }) {
                 borderRadius: 'var(--radius-lg)',
                 background: 'var(--color-error-light)',
                 border: '1px solid var(--color-error-border)',
-                color: 'var(--color-error)',
+                color: 'var(--color-error-text)',
                 fontSize: '0.82rem', fontWeight: 500,
                 marginBottom: '1.25rem',
               }}>
@@ -274,40 +273,10 @@ export default function Login({ onLoginSuccess, error, loading = false }) {
                 </div>
               </div>
 
-              {/* Remember me + Forgot password */}
-              <div style={{
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                marginBottom: '1.5rem', marginTop: '0.5rem',
-              }}>
-                <label style={{
-                  display: 'flex', alignItems: 'center', gap: '0.5rem',
-                  cursor: 'pointer', fontSize: '0.8rem',
-                  color: 'var(--color-text-muted)', userSelect: 'none',
-                }}>
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={e => setRememberMe(e.target.checked)}
-                    style={{
-                      width: 15, height: 15, borderRadius: 4,
-                      accentColor: 'var(--color-secondary)', cursor: 'pointer',
-                    }}
-                  />
-                  Remember me
-                </label>
-                <a
-                  href="#"
-                  style={{
-                    fontSize: '0.8rem', fontWeight: 600,
-                    color: 'var(--color-primary-readable)', textDecoration: 'none',
-                    transition: 'color var(--t-base)',
-                  }}
-                  onMouseEnter={e => e.currentTarget.style.textDecoration = 'underline'}
-                  onMouseLeave={e => e.currentTarget.style.textDecoration = 'none'}
-                >
-                  Forgot Password?
-                </a>
-              </div>
+              {/* Password help: there is no self-service reset; staff accounts are managed in Settings → Users */}
+              <p style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)', marginTop: '0.5rem', marginBottom: '1.5rem' }}>
+                Forgot your password? Ask your System Admin to reset it.
+              </p>
 
               {/* Submit */}
               <button

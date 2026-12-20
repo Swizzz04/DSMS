@@ -136,7 +136,7 @@ function TxDetailModal({ tx, onClose, onPrint }) {
                 <p className="text-xs font-mono text-[var(--color-primary-readable)]">{tx.orNumber || '—'}</p>
               </div>
             </div>
-            <button onClick={onClose} className="p-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
+            <button aria-label="Close" onClick={onClose} className="p-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
               <X className="w-5 h-5"/>
             </button>
           </div>
@@ -410,7 +410,7 @@ function TxReceiptModal({ tx, cashierName, schoolName, schoolYear, onClose, onPo
                 <p className="text-xs text-[var(--color-text-muted)]">{tx.studentName} · OR# {tx.orNumber || '—'}</p>
               </div>
             </div>
-            <button onClick={onClose} className="p-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
+            <button aria-label="Close" onClick={onClose} className="p-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
               <X className="w-5 h-5"/>
             </button>
           </div>

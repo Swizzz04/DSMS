@@ -109,7 +109,7 @@ export default function WebsiteColorsEditor({ value, onChange, schoolName }) {
             <WebsitePreview t={theme} schoolName={schoolName} />
           </div>
           {warnings.length === 0 ? (
-            <p className="text-[11px] flex items-center gap-1.5 text-[var(--color-success)]">
+            <p className="text-[11px] flex items-center gap-1.5 text-[var(--color-success-text)]">
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> All text is easy to read.
             </p>
           ) : (

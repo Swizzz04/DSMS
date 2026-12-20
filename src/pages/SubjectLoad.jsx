@@ -48,7 +48,7 @@ function TeacherPickerModal({ teachers, title, subtitle, currentTeacherId, onSel
             <h3 className="text-base font-bold text-[var(--color-text-primary)]">{title}</h3>
             {subtitle && <p className="text-xs text-[var(--color-text-muted)] mt-0.5 truncate">{subtitle}</p>}
           </div>
-          <button onClick={onClose} className="icon-btn icon-btn-ghost ml-2 flex-shrink-0">
+          <button aria-label="Close" onClick={onClose} className="icon-btn icon-btn-ghost ml-2 flex-shrink-0">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -169,7 +169,7 @@ function SubjectRow({ subject, teacherName, teacherId, subjectArea, areaOptions 
             <User className="w-3 h-3" /> Assign
           </button>
         )}
-        <button onClick={onRemove} title="Remove subject"
+        <button aria-label="Remove subject" onClick={onRemove} title="Remove subject"
           className="p-1.5 text-[var(--color-text-muted)] opacity-50 hover:text-[var(--color-error-text)] rounded-lg hover:bg-[var(--color-error-light)] transition flex-shrink-0">
           <X className="w-3.5 h-3.5" />
         </button>

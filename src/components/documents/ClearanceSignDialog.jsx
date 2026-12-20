@@ -82,7 +82,7 @@ export default function ClearanceSignDialog({ clearance, deptId, slotId, user, o
 
           <div className="p-5 space-y-3 flex-1 min-h-0 overflow-y-auto">
             <div className="flex items-start gap-2 p-3 rounded-xl bg-[var(--color-warning-light)] border border-[var(--color-warning-border)] text-xs text-[var(--color-text-secondary)]">
-              <AlertCircle size={13} className="text-[var(--color-warning)] shrink-0 mt-0.5" />
+              <AlertCircle size={13} className="text-[var(--color-warning-text)] shrink-0 mt-0.5" />
               <span>
                 {onBehalf
                   ? <>No teacher is assigned to {deptLabel} in Subject Load, so you are signing on behalf. Say why in the note, so the gap stays on record.</>

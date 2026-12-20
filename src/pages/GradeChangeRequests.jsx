@@ -174,7 +174,7 @@ function NewRequestModal({ campusKey, schoolYear, currentUser, onSave, onClose }
                 Step {step} of 2 — {step === 1 ? 'Select the grade to correct' : 'Provide correction details'}
               </p>
             </div>
-            <button onClick={onClose} className="p-2 rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
+            <button aria-label="Close" onClick={onClose} className="p-2 rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
               <X size={16} className="text-[var(--color-text-muted)]" />
             </button>
           </div>
@@ -386,7 +386,7 @@ function RequestDrawer({ request, currentUser, onUpdate, onClose }) {
             </div>
             <div className="flex items-center gap-2">
               <StatusBadge request={request} />
-              <button onClick={onClose} className="p-2 rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
+              <button aria-label="Close" onClick={onClose} className="p-2 rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
                 <X size={16} className="text-[var(--color-text-muted)]" />
               </button>
             </div>
