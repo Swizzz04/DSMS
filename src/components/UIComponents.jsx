@@ -533,23 +533,37 @@ const TOAST_CFG = {
   },
 }
 
+// How long a toast stays: errors longer, since they usually need reading (and acting on)
+export const TOAST_MS = { error: 8000, default: 3800 }
+
 function SingleToast({ id, type = 'success', message, onRemove }) {
   const [leaving, setLeaving] = useState(false)
+  const [paused, setPaused] = useState(false)          // while hovered or focused
   const cfg = TOAST_CFG[type] || TOAST_CFG.info
   const Icon = cfg.icon
+  const isError = type === 'error'
 
   const dismiss = useCallback(() => {
     setLeaving(true)
     setTimeout(() => onRemove(id), 280)
   }, [id, onRemove])
 
+  // Counts down only while not paused; pausing keeps the time that was left
+  const left = useRef(isError ? TOAST_MS.error : TOAST_MS.default)
   useEffect(() => {
-    const t = setTimeout(dismiss, 3800)
-    return () => clearTimeout(t)
-  }, [dismiss])
+    if (paused) return
+    const startedAt = Date.now()
+    const t = setTimeout(dismiss, left.current)
+    return () => { clearTimeout(t); left.current = Math.max(800, left.current - (Date.now() - startedAt)) }
+  }, [paused, dismiss])
 
   return (
     <div
+      role={isError ? 'alert' : undefined}   // errors are read out at once; others by the polite region
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
       className={`flex items-start gap-3 px-4 py-3 rounded-[var(--radius-xl)] max-w-xs w-full
         ${leaving ? 'toast-out' : 'toast-in'}`}
       style={{
@@ -558,18 +572,17 @@ function SingleToast({ id, type = 'success', message, onRemove }) {
         boxShadow: 'var(--shadow-lg)',
       }}
     >
-      <Icon className="w-5 h-5 flex-shrink-0 mt-0.5" style={{ color: cfg.iconColor }} />
+      <Icon className="w-5 h-5 flex-shrink-0 mt-0.5" style={{ color: cfg.iconColor }} aria-hidden="true" />
       <p className="text-sm font-medium flex-1 leading-snug" style={{ color: 'var(--color-text-primary)' }}>
         {message}
       </p>
       <button
+        type="button"
         onClick={dismiss}
-        className="flex-shrink-0 mt-0.5 transition-colors"
-        style={{ color: 'var(--color-text-muted)' }}
-        onMouseEnter={e => e.currentTarget.style.color = 'var(--color-text-secondary)'}
-        onMouseLeave={e => e.currentTarget.style.color = 'var(--color-text-muted)'}
+        aria-label="Dismiss notification"
+        className="flex-shrink-0 -m-1.5 p-1.5 rounded-md transition-colors focus-ring text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]"
       >
-        <X className="w-4 h-4" />
+        <X className="w-4 h-4" aria-hidden="true" />
       </button>
     </div>
   )
@@ -586,6 +599,7 @@ export function ToastContainer({ toasts, onRemove, removeToast }) {
     <div
       className="fixed bottom-[calc(5rem_+_var(--toast-lift,0px))] left-4 right-4 sm:left-auto lg:bottom-[calc(1.5rem_+_var(--toast-lift,0px))] lg:right-6 z-[10000] flex flex-col-reverse items-end gap-2 pointer-events-none"
       aria-live="polite"
+      aria-label="Notifications"
     >
       {toasts.map(t => (
         <div key={t.id} className="pointer-events-auto w-full max-w-xs">

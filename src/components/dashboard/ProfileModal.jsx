@@ -386,7 +386,7 @@ export default function ProfileModal({ onClose }) {
               <button
                 onClick={() => { setAvatar(null); showToast('Photo removed') }}
                 className="w-full py-2.5 text-sm font-medium transition-colors"
-                style={{ color: 'var(--color-error)' }}
+                style={{ color: 'var(--color-error-text)' }}
               >
                 Remove Photo
               </button>
@@ -408,7 +408,7 @@ export default function ProfileModal({ onClose }) {
             style={{
               backgroundColor: 'var(--color-info-light)',
               border: '1px solid var(--color-info-border)',
-              color: 'var(--color-info)',
+              color: 'var(--color-info-text)',
             }}
           >
             <Shield className="w-4 h-4 flex-shrink-0 mt-0.5" />
@@ -470,7 +470,7 @@ export default function ProfileModal({ onClose }) {
             style={{
               backgroundColor: 'var(--color-info-light)',
               border: '1px solid var(--color-info-border)',
-              color: 'var(--color-info)',
+              color: 'var(--color-info-text)',
             }}
           >
             <Shield className="w-4 h-4 flex-shrink-0 mt-0.5" />
@@ -567,7 +567,7 @@ export default function ProfileModal({ onClose }) {
             rightEl={<EyeToggle show={showConfirm} onToggle={() => setShowConfirm(v => !v)} />}
           />
           {confirmPassword && newPassword !== confirmPassword && (
-            <p className="text-xs -mt-2" style={{ color: 'var(--color-error)' }}>Passwords do not match</p>
+            <p className="text-xs -mt-2" style={{ color: 'var(--color-error-text)' }}>Passwords do not match</p>
           )}
 
           <PrimaryBtn
@@ -660,7 +660,7 @@ export default function ProfileModal({ onClose }) {
                     className="px-2 py-0.5 text-[10px] font-bold rounded-full"
                     style={{
                       backgroundColor: 'var(--color-success-light)',
-                      color: 'var(--color-success)',
+                      color: 'var(--color-success-text)',
                     }}
                   >
                     {badge}
@@ -671,7 +671,7 @@ export default function ProfileModal({ onClose }) {
                     className="px-2 py-0.5 text-[10px] font-bold rounded-full"
                     style={{
                       backgroundColor: 'var(--color-warning-light)',
-                      color: 'var(--color-warning)',
+                      color: 'var(--color-warning-text)',
                     }}
                   >
                     {warn}
@@ -712,7 +712,7 @@ export default function ProfileModal({ onClose }) {
           <h2 className="text-base font-bold" style={{ color: 'var(--color-text-primary)' }}>
             {activeSection ? '' : 'My Profile'}
           </h2>
-          <button
+          <button aria-label="Close"
             onClick={onClose}
             className="p-1.5 rounded-[var(--radius-lg)] transition-colors"
             style={{ color: 'var(--color-text-muted)' }}

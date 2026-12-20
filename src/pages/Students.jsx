@@ -26,6 +26,7 @@ import { getSubjectLoadData, getLegacyMaxPerSection, refreshCampusSections } fro
 import { toSectionRecords, countBySection, sectionStatuses, effectiveCapacity, assignDecision } from '../utils/sectionCapacity'
 import { ensureStudentIds, getWebsiteSubmissions, updateSubmissionSections } from '../utils/enrollmentBridge'
 import { useChartTheme } from '../hooks/useChartTheme'
+import { chartSummary } from '../utils/chartSummary'
 
 // Lazy-loaded chart wrapper — only loads chart.js when stats section renders
 const LazyBar = lazy(() =>
@@ -53,10 +54,10 @@ const ChartFallback = () => <div className="flex items-center justify-center h-4
 // BASIC_ED_GROUPS in appConfig.js). Only the *look* of each group lives here and
 // is applied by position, cycling if an admin adds more groups than styles.
 const GROUP_STYLES = [
-  { bg: 'bg-[var(--color-success)]', onColor: 'text-[var(--color-text-inverse)]', light: 'bg-[var(--color-success-light)]',   text: 'text-[var(--color-success-text)]',    chartKey: 'success'   },
+  { bg: 'bg-[var(--color-success-solid)]', onColor: 'text-[var(--color-text-inverse)]', light: 'bg-[var(--color-success-light)]',   text: 'text-[var(--color-success-text)]',    chartKey: 'success'   },
   { bg: 'bg-[var(--color-info)]',    onColor: 'text-[var(--color-text-inverse)]', light: 'bg-[var(--color-info-light)]',      text: 'text-[var(--color-info-text)]',       chartKey: 'info'      },
   { bg: 'bg-secondary',              onColor: 'text-[var(--color-secondary-contrast)]', light: 'bg-[var(--color-cat-indigo-bg)]', text: 'text-[var(--color-cat-indigo-text)]', chartKey: 'violet'    },
-  { bg: 'bg-[var(--color-warning)]', onColor: 'text-[var(--color-text-inverse)]', light: 'bg-[var(--color-cat-orange-bg)]',   text: 'text-[var(--color-cat-orange-text)]', chartKey: 'warning'   },
+  { bg: 'bg-[var(--color-warning-solid)]', onColor: 'text-[var(--color-text-inverse)]', light: 'bg-[var(--color-cat-orange-bg)]',   text: 'text-[var(--color-cat-orange-text)]', chartKey: 'warning'   },
 ]
 
 // Short label for chart axes / compact cards: a configured `short` wins, then
@@ -160,7 +161,7 @@ function CampusBasicEdBlock({ campus, allStudents, allEnrollments, currentSchool
   return (
     <div className="space-y-4">
       {/* Campus identity card — success green, same as registrar_basic */}
-      <div className="bg-[var(--color-success)] rounded-2xl p-5 text-[var(--color-text-inverse)] shadow-sm">
+      <div className="bg-[var(--color-success-solid)] rounded-2xl p-5 text-[var(--color-text-inverse)] shadow-sm">
         <div className="flex items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 mb-1">
@@ -239,14 +240,14 @@ function CampusBasicEdBlock({ campus, allStudents, allEnrollments, currentSchool
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="bg-[var(--color-bg-card)] rounded-xl p-5 shadow-sm">
           <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-4">Students by Department</h3>
-          <div style={{ height: 220 }}>
+          <div style={{ height: 220 }} role="img" aria-label={chartSummary('Students by department', groupBarData)}>
             <Suspense fallback={<ChartFallback />}><LazyBar data={groupBarData} options={{ ...chartOpts, plugins: { legend: { display: false } }, scales: { ...chartOpts.scales, y: { ...chartOpts.scales.y, beginAtZero: true } } }} /></Suspense>
           </div>
         </div>
         <div className="bg-[var(--color-bg-card)] rounded-xl p-5 shadow-sm">
           <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-4">Enrollment Status</h3>
           {enrollStats.total > 0 ? (
-            <div style={{ height: 220 }} className="flex items-center justify-center">
+            <div style={{ height: 220 }} className="flex items-center justify-center" role="img" aria-label={chartSummary('Enrollment status', enrollStatusData)}>
               <Suspense fallback={<ChartFallback />}><LazyDoughnut data={enrollStatusData} options={pieOpts} /></Suspense>
             </div>
           ) : (
@@ -465,14 +466,14 @@ function CampusCollegeBlock({ campus, allStudents, allEnrollments, currentSchool
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="bg-[var(--color-bg-card)] rounded-xl p-5 shadow-sm">
           <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-4">Students by Program & Year</h3>
-          <div style={{ height: 240 }}>
+          <div style={{ height: 240 }} role="img" aria-label={chartSummary('Students by program and year', programBarData)}>
             <Suspense fallback={<ChartFallback />}><LazyBar data={programBarData} options={{ ...chartOpts, scales: { ...chartOpts.scales, x: { ...chartOpts.scales.x, stacked: false }, y: { ...chartOpts.scales.y, stacked: false, beginAtZero: true } } }} /></Suspense>
           </div>
         </div>
         <div className="bg-[var(--color-bg-card)] rounded-xl p-5 shadow-sm">
           <h3 className="text-sm font-semibold text-[var(--color-text-primary)] mb-4">Enrollment Status</h3>
           {enrollStats.total > 0 ? (
-            <div style={{ height: 240 }} className="flex items-center justify-center">
+            <div style={{ height: 240 }} className="flex items-center justify-center" role="img" aria-label={chartSummary('Enrollment status', enrollStatusData)}>
               <Suspense fallback={<ChartFallback />}><LazyDoughnut data={enrollStatusData} options={pieOpts} /></Suspense>
             </div>
           ) : (
@@ -1358,7 +1359,7 @@ export default function Students() {
                     : <Download className="w-4 h-4" />
                   }
                 </button>
-                <button onClick={() => setShowModal(false)} className="icon-btn-ghost"><X className="w-5 h-5" /></button>
+                <button aria-label="Close" onClick={() => setShowModal(false)} className="icon-btn-ghost"><X className="w-5 h-5" /></button>
               </div>
             </div>
             <div className="overflow-y-auto flex-1 p-5 space-y-4">

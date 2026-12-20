@@ -1,6 +1,8 @@
 import { Navigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { getUserPermissions } from '../config/appConfig'
+import DashboardLayout from './dashboard/DashboardLayout'
+import AccessDenied from '../pages/AccessDenied'
 
 /**
  * ProtectedRoute — enforces both authentication AND page-level permission.
@@ -27,16 +29,8 @@ export default function ProtectedRoute({ children, requiredPage }) {
   if (requiredPage) {
     const { pages } = getUserPermissions(user)
     if (!pages.includes(requiredPage)) {
-      return (
-        <div className="min-h-screen flex items-center justify-center bg-[var(--color-bg-page)]">
-          <div className="text-center">
-            <h1 className="text-4xl font-bold text-[var(--color-primary-readable)] mb-4">Access Denied</h1>
-            <p className="text-[var(--color-text-secondary)]">
-              You don't have permission to access this page.
-            </p>
-          </div>
-        </div>
-      )
+      // Inside the normal layout, so the sidebar and a way back stay available
+      return <DashboardLayout><AccessDenied /></DashboardLayout>
     }
   }
 

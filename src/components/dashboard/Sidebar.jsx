@@ -127,6 +127,17 @@ function NavDot({ label }) {
 
 // ── Main Sidebar ──────────────────────────────────────────────────
 export default function Sidebar({ isOpen, toggleSidebar }) {
+  // Phones: Esc closes the open menu and returns focus to the menu button
+  useEffect(() => {
+    if (!isOpen) return
+    const onKey = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[role="dialog"],[role="alertdialog"]')) return
+      toggleSidebar()
+      document.querySelector('[data-menu-button]')?.focus()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [isOpen, toggleSidebar])
   const location = useLocation()
   const { user }  = useAuth()
   const { isBasicGrade, isCollegeGrade, currentSchoolYear, activeCampuses } = useAppConfig()
@@ -351,6 +362,7 @@ export default function Sidebar({ isOpen, toggleSidebar }) {
               <Link
                 key={item.id}
                 to={item.path}
+                aria-current={active ? 'page' : undefined}
                 onClick={() => window.innerWidth < 1024 && toggleSidebar()}
                 style={{
                   display:        'flex',

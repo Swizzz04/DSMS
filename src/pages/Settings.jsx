@@ -317,10 +317,10 @@ function DiscountsTab({ discounts, setDiscounts, userCampus, userRole, onDirtyCh
                       <Percent className="absolute right-2 top-1/2 -translate-y-1/2 w-3 h-3 text-[var(--color-text-muted)]"/>
                     </div>
                     <button onClick={() => handleRateSave(d.id)}
-                      className="p-1.5 bg-[var(--color-success)] text-[var(--color-success-contrast)] rounded-lg hover:bg-[var(--color-success-hover)] transition">
+                      className="p-1.5 bg-[var(--color-success-solid)] text-[var(--color-success-contrast)] rounded-lg hover:bg-[var(--color-success-solid-hover)] transition">
                       <Check className="w-3.5 h-3.5"/>
                     </button>
-                    <button onClick={() => setEditingId(null)}
+                    <button aria-label="Cancel editing" onClick={() => setEditingId(null)}
                       className="p-1.5 text-[var(--color-text-muted)] border border-[var(--color-border)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
                       <X className="w-3.5 h-3.5"/>
                     </button>
@@ -637,7 +637,7 @@ function FeeStructureTab({ fees, setFees, campuses, campusName, canEdit, canRese
             {canReset && (
               <button
                 onClick={() => setShowResetConfirm(true)}
-                className="text-xs text-[var(--color-text-muted)] font-medium flex items-center gap-1 hover:text-[var(--color-error)]"
+                className="text-xs text-[var(--color-text-muted)] font-medium flex items-center gap-1 hover:text-[var(--color-error-text)]"
               ><RotateCcw className="w-3.5 h-3.5" /> Reset to Default</button>
             )}
             {/* Save button */}
@@ -722,8 +722,8 @@ function FeeStructureTab({ fees, setFees, campuses, campusName, canEdit, canRese
                           ) : (
                             <div className="flex gap-2">
                               <button onClick={() => commitEdit(fee.id)}
-                                className="text-xs px-3 py-1.5 bg-[var(--color-success)] text-[var(--color-success-contrast)] rounded-lg hover:bg-[var(--color-success-hover)] transition font-medium">Save</button>
-                              <button onClick={cancelEdit}
+                                className="text-xs px-3 py-1.5 bg-[var(--color-success-solid)] text-[var(--color-success-contrast)] rounded-lg hover:bg-[var(--color-success-solid-hover)] transition font-medium">Save</button>
+                              <button aria-label="Cancel editing" onClick={cancelEdit}
                                 className="text-xs px-2 py-1.5 text-[var(--color-text-muted)] border border-[var(--color-border)] rounded-lg transition">
                                 <X className="w-3 h-3"/></button>
                             </div>
@@ -800,10 +800,10 @@ function FeeStructureTab({ fees, setFees, campuses, campusName, canEdit, canRese
                               ) : (
                                 <div className="flex items-center gap-2 justify-end">
                                   <button onClick={() => commitEdit(fee.id)}
-                                    className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 bg-[var(--color-success)] text-[var(--color-success-contrast)] rounded-lg hover:bg-[var(--color-success-hover)] transition font-medium">
+                                    className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 bg-[var(--color-success-solid)] text-[var(--color-success-contrast)] rounded-lg hover:bg-[var(--color-success-solid-hover)] transition font-medium">
                                     <Check className="w-3 h-3"/> Save row
                                   </button>
-                                  <button onClick={cancelEdit}
+                                  <button aria-label="Cancel editing" onClick={cancelEdit}
                                     className="p-1.5 text-[var(--color-text-muted)] border border-[var(--color-border)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
                                     <X className="w-3.5 h-3.5"/>
                                   </button>
@@ -889,8 +889,8 @@ function FeeStructureTab({ fees, setFees, campuses, campusName, canEdit, canRese
                               {!canEdit ? null : !isEditing
                                 ? <button onClick={() => startEdit(sem)} className="text-xs px-3 py-1.5 bg-primary/10 text-[var(--color-primary-readable)] rounded-lg hover:bg-primary hover:text-[var(--color-primary-contrast)] transition font-medium flex items-center gap-1"><Edit className="w-3 h-3"/>Edit</button>
                                 : <div className="flex gap-2">
-                                    <button onClick={() => commitEdit(sem.id)} className="text-xs px-3 py-1.5 bg-[var(--color-success)] text-[var(--color-success-contrast)] rounded-lg">Save</button>
-                                    <button onClick={cancelEdit} className="text-xs px-2 py-1.5 border border-[var(--color-border)] rounded-lg text-[var(--color-text-muted)]"><X className="w-3 h-3"/></button>
+                                    <button onClick={() => commitEdit(sem.id)} className="text-xs px-3 py-1.5 bg-[var(--color-success-solid)] text-[var(--color-success-contrast)] rounded-lg">Save</button>
+                                    <button aria-label="Cancel editing" onClick={cancelEdit} className="text-xs px-2 py-1.5 border border-[var(--color-border)] rounded-lg text-[var(--color-text-muted)]"><X className="w-3 h-3"/></button>
                                   </div>
                               }
                             </div>
@@ -1012,8 +1012,8 @@ function FeeStructureTab({ fees, setFees, campuses, campusName, canEdit, canRese
                                   {!isEditing
                                     ? <button onClick={() => startEdit(sem)} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 bg-primary/10 text-[var(--color-primary-readable)] dark:bg-primary/20 rounded-lg hover:bg-primary hover:text-[var(--color-primary-contrast)] transition font-medium"><Edit className="w-3 h-3"/>Edit</button>
                                     : <div className="flex items-center gap-2 justify-end">
-                                        <button onClick={() => commitEdit(sem.id)} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 bg-[var(--color-success)] text-[var(--color-success-contrast)] rounded-lg hover:bg-[var(--color-success-hover)] transition font-medium"><Check className="w-3 h-3"/>Save row</button>
-                                        <button onClick={cancelEdit} className="p-1.5 text-[var(--color-text-muted)] border border-[var(--color-border)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition"><X className="w-3.5 h-3.5"/></button>
+                                        <button onClick={() => commitEdit(sem.id)} className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 bg-[var(--color-success-solid)] text-[var(--color-success-contrast)] rounded-lg hover:bg-[var(--color-success-solid-hover)] transition font-medium"><Check className="w-3 h-3"/>Save row</button>
+                                        <button aria-label="Cancel editing" onClick={cancelEdit} className="p-1.5 text-[var(--color-text-muted)] border border-[var(--color-border)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition"><X className="w-3.5 h-3.5"/></button>
                                       </div>
                                   }
                                 </td>}
@@ -2155,7 +2155,7 @@ export default function Settings() {
                       <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[var(--color-text-muted)]">%</span>
                     </div>
                     {activeCollegeFramework.components.length > 1 && (
-                      <button onClick={() => setEditCollegeFrameworks(prev => prev.map(f => f.id === activeCollegeFramework.id
+                      <button aria-label="Remove component" onClick={() => setEditCollegeFrameworks(prev => prev.map(f => f.id === activeCollegeFramework.id
                         ? { ...f, components: f.components.filter((_, xi) => xi !== idx) } : f))} className="icon-btn-ghost text-[var(--color-error-text)]" title="Remove component">
                         <X className="w-4 h-4" />
                       </button>
@@ -2171,7 +2171,7 @@ export default function Settings() {
               {(() => {
                 const sum = Math.round(activeCollegeFramework.components.reduce((s, c) => s + (c.weight || 0), 0) * 100)
                 return (
-                  <p className={`text-xs mb-5 ${sum === 100 ? 'text-[var(--color-text-muted)]' : 'text-[var(--color-error)] font-medium'}`}>
+                  <p className={`text-xs mb-5 ${sum === 100 ? 'text-[var(--color-text-muted)]' : 'text-[var(--color-error-text)] font-medium'}`}>
                     Total: {sum}% {sum !== 100 && '— weights should sum to 100%'}
                   </p>
                 )
@@ -2283,7 +2283,7 @@ export default function Settings() {
                             <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[var(--color-text-muted)]">%</span>
                           </div>
                           {newCfComponents.length > 1 && (
-                            <button onClick={() => setNewCfComponents(prev => prev.filter((_, xi) => xi !== i))} className="icon-btn-ghost text-[var(--color-error-text)]" title="Remove component">
+                            <button aria-label="Remove component" onClick={() => setNewCfComponents(prev => prev.filter((_, xi) => xi !== i))} className="icon-btn-ghost text-[var(--color-error-text)]" title="Remove component">
                               <X className="w-4 h-4" />
                             </button>
                           )}
@@ -2360,7 +2360,7 @@ export default function Settings() {
                             placeholder="Component name"
                             className="flex-1 px-3 py-2 text-sm border border-[var(--color-border)] rounded-lg bg-[var(--color-bg-subtle)] text-[var(--color-text-primary)] outline-none focus:ring-2 focus:ring-primary transition" />
                           {newFwComponents.length > 1 && (
-                            <button onClick={() => setNewFwComponents(prev => prev.filter((_, xi) => xi !== i))} className="icon-btn-ghost text-[var(--color-error-text)]" title="Remove component">
+                            <button aria-label="Remove component" onClick={() => setNewFwComponents(prev => prev.filter((_, xi) => xi !== i))} className="icon-btn-ghost text-[var(--color-error-text)]" title="Remove component">
                               <X className="w-4 h-4" />
                             </button>
                           )}
@@ -2383,7 +2383,7 @@ export default function Settings() {
                             placeholder="Subject group name"
                             className="flex-1 px-3 py-2 text-sm border border-[var(--color-border)] rounded-lg bg-[var(--color-bg-subtle)] text-[var(--color-text-primary)] outline-none focus:ring-2 focus:ring-primary transition" />
                           {newFwGroups.length > 1 && (
-                            <button onClick={() => setNewFwGroups(prev => prev.filter((_, xi) => xi !== i))} className="icon-btn-ghost text-[var(--color-error-text)]" title="Remove subject group">
+                            <button aria-label="Remove subject group" onClick={() => setNewFwGroups(prev => prev.filter((_, xi) => xi !== i))} className="icon-btn-ghost text-[var(--color-error-text)]" title="Remove subject group">
                               <X className="w-4 h-4" />
                             </button>
                           )}
@@ -2471,7 +2471,7 @@ export default function Settings() {
               <p className="text-xs text-[var(--color-text-muted)]">Content shown on your public website and enrollment page.</p>
               <button
                 onClick={() => setShowResetContentConfirm(true)}
-                className="text-xs text-[var(--color-text-muted)] font-medium hover:text-[var(--color-error)] flex items-center gap-1"
+                className="text-xs text-[var(--color-text-muted)] font-medium hover:text-[var(--color-error-text)] flex items-center gap-1"
               ><RotateCcw className="w-3.5 h-3.5" /> Reset to Default</button>
             </div>
 
@@ -2680,7 +2680,7 @@ export default function Settings() {
                     <label className="form-label mb-2">Core Values</label>
                     <div className="flex flex-wrap gap-2 mb-3">
                       {websiteContent.coreValues.map((val, idx) => (
-                        <span key={idx} className="inline-flex items-center gap-1 px-3 py-1 text-xs font-medium bg-primary/10 text-[var(--color-primary-readable)] rounded-lg">{val}<button onClick={() => setWebsiteContent({ ...websiteContent, coreValues: websiteContent.coreValues.filter((_, i) => i !== idx) })} className="hover:text-[var(--color-error-text)] transition ml-0.5"><X className="w-3 h-3" /></button></span>
+                        <span key={idx} className="inline-flex items-center gap-1 px-3 py-1 text-xs font-medium bg-primary/10 text-[var(--color-primary-readable)] rounded-lg">{val}<button aria-label={`Remove ${val}`} onClick={() => setWebsiteContent({ ...websiteContent, coreValues: websiteContent.coreValues.filter((_, i) => i !== idx) })} className="hover:text-[var(--color-error-text)] transition ml-0.5"><X className="w-3 h-3" /></button></span>
                       ))}
                     </div>
                     <div className="flex gap-2">
@@ -2997,7 +2997,7 @@ export default function Settings() {
                   <h3 className="text-base font-bold text-[var(--color-text-primary)]">Edit Campus</h3>
                   <p className="text-xs text-[var(--color-text-muted)] mt-0.5">Editing {campusForm.name}</p>
                 </div>
-                <button onClick={() => setShowAddCampus(false)} className="icon-btn-ghost ml-2 flex-shrink-0"><X className="w-5 h-5" /></button>
+                <button aria-label="Close" onClick={() => setShowAddCampus(false)} className="icon-btn-ghost ml-2 flex-shrink-0"><X className="w-5 h-5" /></button>
               </div>
               <div className="overflow-y-auto flex-1 p-5 space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -3031,7 +3031,7 @@ export default function Settings() {
                       <div className="flex flex-wrap gap-2 mb-3">
                         {campusForm.collegePrograms.map(prog => (
                           <span key={prog} className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-[var(--color-info-light)] text-[var(--color-info-text)] rounded-lg">
-                            {prog}<button onClick={() => setCampusForm({ ...campusForm, collegePrograms: campusForm.collegePrograms.filter(p => p !== prog) })} className="hover:text-[var(--color-error-text)] transition ml-0.5"><X className="w-3 h-3" /></button>
+                            {prog}<button aria-label={`Remove ${prog}`} onClick={() => setCampusForm({ ...campusForm, collegePrograms: campusForm.collegePrograms.filter(p => p !== prog) })} className="hover:text-[var(--color-error-text)] transition ml-0.5"><X className="w-3 h-3" /></button>
                           </span>
                         ))}
                       </div>
@@ -4495,7 +4495,7 @@ function UsersTab({ users, setUsers, campuses, onSave, saved, currentUser, campu
                   {editingUser ? `Editing ${editingUser.name}` : 'Create a new system account'}
                 </p>
               </div>
-              <button onClick={() => setShowModal(false)} className="icon-btn-ghost">
+              <button aria-label="Close" onClick={() => setShowModal(false)} className="icon-btn-ghost">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -4877,7 +4877,7 @@ function UsersTab({ users, setUsers, campuses, onSave, saved, currentUser, campu
                 <button
                   onClick={() => handleToggleStatus(showDeactivateId)}
                   className={`flex-1 py-2.5 text-sm text-[var(--color-success-contrast)] rounded-xl transition font-semibold ${
-                    isActive ? 'bg-[var(--color-warning)] hover:bg-[var(--color-warning-hover)]' : 'bg-[var(--color-success)] hover:bg-[var(--color-success-hover)]'
+                    isActive ? 'bg-[var(--color-warning-solid)] hover:bg-[var(--color-warning-solid-hover)]' : 'bg-[var(--color-success-solid)] hover:bg-[var(--color-success-solid-hover)]'
                   }`}
                 >
                   {isActive ? 'Yes, Deactivate' : 'Yes, Reactivate'}

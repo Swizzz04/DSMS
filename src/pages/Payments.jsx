@@ -464,7 +464,7 @@ function ReceiptPreview({ payment, newTransaction, schoolName, cashierName, scho
             <Printer className="w-5 h-5 text-[var(--color-primary-readable)]" />
             <h2 className="text-base font-bold text-[var(--color-text-primary)]">Receipt Preview</h2>
           </div>
-          <button onClick={onClose} className="p-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
+          <button aria-label="Close" onClick={onClose} className="p-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -582,7 +582,7 @@ function RecordPaymentModal({ payment, onClose, onSave, recordedBy }) {
               <p className="text-xs text-[var(--color-text-muted)] truncate">{payment.studentName} · {payment.studentId}</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
+          <button aria-label="Close" onClick={onClose} className="p-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -686,7 +686,7 @@ function RecordPaymentModal({ payment, onClose, onSave, recordedBy }) {
             Cancel
           </button>
           <button onClick={handleSave} disabled={saving}
-            className="flex-1 flex items-center justify-center gap-2 py-2.5 text-sm whitespace-nowrap bg-[var(--color-success)] text-[var(--color-text-inverse)] rounded-xl hover:opacity-90 transition font-semibold disabled:opacity-60 shadow-sm">
+            className="flex-1 flex items-center justify-center gap-2 py-2.5 text-sm whitespace-nowrap bg-[var(--color-success-solid)] text-[var(--color-text-inverse)] rounded-xl hover:opacity-90 transition font-semibold disabled:opacity-60 shadow-sm">
             {saving
               ? <><span className="w-4 h-4 border-2 border-[var(--color-bg-card)] border-t-white rounded-full animate-spin" /> Saving...</>
               : <><CheckCircle className="w-4 h-4" /> Record Payment</>
@@ -1133,7 +1133,7 @@ function SOATab({ payments, cashierName, schoolYear, campusName, exportToExcel, 
                 ? 'bg-primary/5 dark:bg-primary/10 border-l-2 border-[var(--color-primary-readable)]'
                 : 'row-hover'}`}>
               <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 text-xs font-bold text-[var(--color-text-inverse)]
-                ${p.balance<=0 ? 'bg-[var(--color-success)]' : 'bg-[var(--color-warning)]'}`}>
+                ${p.balance<=0 ? 'bg-[var(--color-success-solid)]' : 'bg-[var(--color-warning-solid)]'}`}>
                 {p.studentName.charAt(0)}
               </div>
               <div className="min-w-0 flex-1">
@@ -1184,7 +1184,7 @@ function SOATab({ payments, cashierName, schoolYear, campusName, exportToExcel, 
                   </div>
                   <div className="text-right flex-shrink-0">
                     <div className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-bold
-                      ${p.balance<=0 ? 'bg-[var(--color-success)] text-[var(--color-success-text)] border border-[var(--color-success)]' : 'bg-[var(--color-warning)] text-[var(--color-warning-text)] border border-[var(--color-warning)]'}`}>
+                      ${p.balance<=0 ? 'bg-[var(--color-success-light)] text-[var(--color-success-text)] border border-[var(--color-success-border)]' : 'bg-[var(--color-warning-light)] text-[var(--color-warning-text)] border border-[var(--color-warning-border)]'}`}>
                       {p.balance<=0 ? <CheckCircle className="w-3 h-3"/> : <Clock className="w-3 h-3"/>}
                       {p.balance<=0 ? 'Fully Paid' : 'Has Balance'}
                     </div>
@@ -1359,7 +1359,7 @@ function ExtendDueDateModal({ payment, onClose, onSave }) {
               <p className="text-xs text-[var(--color-text-muted)] truncate">{payment.studentName} · {payment.studentId}</p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
+          <button aria-label="Close" onClick={onClose} className="p-1.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -1518,7 +1518,7 @@ function PaymentsListTable({ items, showCampus, resetKey, onView, onPay }) {
             {p.status !== 'paid' && (
               <div className="px-4 pb-3 -mt-1 flex justify-end">
                 <button onClick={() => onPay(p)}
-                  className="inline-flex items-center gap-1 text-xs text-[var(--color-text-inverse)] bg-[var(--color-success)] hover:opacity-90 px-3 py-1.5 rounded-lg font-medium transition">
+                  className="inline-flex items-center gap-1 text-xs text-[var(--color-text-inverse)] bg-[var(--color-success-solid)] hover:opacity-90 px-3 py-1.5 rounded-lg font-medium transition">
                   <Plus className="w-3.5 h-3.5" /> Pay
                 </button>
               </div>
@@ -1581,7 +1581,7 @@ function PaymentsListTable({ items, showCampus, resetKey, onView, onPay }) {
                   {p.status !== 'paid' && (
                     <button type="button"
                       onClick={e => { e.stopPropagation(); onPay(p) }}
-                      className="inline-flex items-center gap-1 text-xs text-[var(--color-text-inverse)] bg-[var(--color-success)] hover:opacity-90 px-2.5 py-1 rounded-lg font-medium transition">
+                      className="inline-flex items-center gap-1 text-xs text-[var(--color-text-inverse)] bg-[var(--color-success-solid)] hover:opacity-90 px-2.5 py-1 rounded-lg font-medium transition">
                       <Plus className="w-3.5 h-3.5" /> Pay
                     </button>
                   )}
@@ -2110,7 +2110,7 @@ export default function Payments() {
                       <p className="text-xs font-mono text-[var(--color-primary-readable)]">{selectedPayment.studentId}</p>
                     </div>
                   </div>
-                  <button onClick={() => setShowModal(false)}
+                  <button aria-label="Close" onClick={() => setShowModal(false)}
                     className="icon-btn-ghost">
                     <X className="w-5 h-5" />
                   </button>
@@ -2231,7 +2231,7 @@ export default function Payments() {
                         </button>
                       )}
                       <button onClick={() => { setShowModal(false); handleRecordPayment(selectedPayment) }}
-                        className="flex items-center gap-2 px-5 py-2.5 text-sm bg-[var(--color-success)] text-[var(--color-text-inverse)] rounded-xl hover:opacity-90 transition font-semibold shadow-sm">
+                        className="flex items-center gap-2 px-5 py-2.5 text-sm bg-[var(--color-success-solid)] text-[var(--color-text-inverse)] rounded-xl hover:opacity-90 transition font-semibold shadow-sm">
                         <Plus className="w-4 h-4" /> Record Payment
                       </button>
                     </div>

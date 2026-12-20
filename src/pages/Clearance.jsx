@@ -239,19 +239,19 @@ function SignoffRow({ slot, Icon, nested, canSign, waitText, signLabel, onSign, 
     >
       {!nested && (
         <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0
-          ${cleared ? 'bg-[var(--color-success)] text-[var(--color-success-contrast)]' : 'bg-[var(--color-bg-subtle)] text-[var(--color-text-muted)]'}`}>
+          ${cleared ? 'bg-[var(--color-success-solid)] text-[var(--color-success-contrast)]' : 'bg-[var(--color-bg-subtle)] text-[var(--color-text-muted)]'}`}>
           <Icon size={15} />
         </div>
       )}
 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5 flex-wrap">
-          <p className={`${nested ? 'text-xs' : 'text-sm'} font-semibold ${cleared ? 'text-[var(--color-success)]' : 'text-[var(--color-text-primary)]'}`}>
+          <p className={`${nested ? 'text-xs' : 'text-sm'} font-semibold ${cleared ? 'text-[var(--color-success-text)]' : 'text-[var(--color-text-primary)]'}`}>
             {nested ? slot.itemLabel : slot.label}
           </p>
           {extra}
           {slot.autoFromPayment && (
-            <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-[var(--color-info-light)] text-[var(--color-info)] border border-[var(--color-info-border)] font-semibold">
+            <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-[var(--color-info-light)] text-[var(--color-info-text)] border border-[var(--color-info-border)] font-semibold">
               AUTO
             </span>
           )}
@@ -276,12 +276,12 @@ function SignoffRow({ slot, Icon, nested, canSign, waitText, signLabel, onSign, 
               </p>
             )}
             {slot.withBalance && (
-              <p className="text-[11px] text-[var(--color-warning)] mt-0.5 font-semibold">
+              <p className="text-[11px] text-[var(--color-warning-text)] mt-0.5 font-semibold">
                 Cleared with balance of {fmtPeso(slot.balanceAtSignoff)}
               </p>
             )}
             {slot.balanceUnverified && (
-              <p className="text-[11px] text-[var(--color-warning)] mt-0.5 font-semibold">Balance verified manually</p>
+              <p className="text-[11px] text-[var(--color-warning-text)] mt-0.5 font-semibold">Balance verified manually</p>
             )}
             {slot.note && (
               <p className="text-[11px] text-[var(--color-text-secondary)] mt-0.5 break-words">Note: {slot.note}</p>
@@ -295,7 +295,7 @@ function SignoffRow({ slot, Icon, nested, canSign, waitText, signLabel, onSign, 
       </div>
 
       {cleared
-        ? <CheckCircle size={nested ? 14 : 16} className="text-[var(--color-success)] shrink-0" />
+        ? <CheckCircle size={nested ? 14 : 16} className="text-[var(--color-success-text)] shrink-0" />
         : canSign
           ? (
             <button onClick={onSign} className="btn btn-primary text-xs py-1.5 px-3 shrink-0">
@@ -385,7 +385,7 @@ function ClearanceDrawer({ clearance, campusName, currentUser, openCaseCount = 0
               </div>
               <ProgressBar percent={pct} done={clearance.isFullyCleared} className="h-2 w-full" />
               {owing && (
-                <div className="flex items-start gap-1.5 mt-2 text-xs text-[var(--color-error)]">
+                <div className="flex items-start gap-1.5 mt-2 text-xs text-[var(--color-error-text)]">
                   <AlertCircle size={12} className="shrink-0 mt-0.5" />
                   <span>
                     Outstanding balance: <strong>{fmtPeso(balInfo.balance)}</strong>.{' '}
@@ -396,7 +396,7 @@ function ClearanceDrawer({ clearance, campusName, currentUser, openCaseCount = 0
                 </div>
               )}
               {!balInfo.found && (
-                <div className="flex items-start gap-1.5 mt-2 text-xs text-[var(--color-warning)]">
+                <div className="flex items-start gap-1.5 mt-2 text-xs text-[var(--color-warning-text)]">
                   <AlertCircle size={12} className="shrink-0 mt-0.5" />
                   <span>Balance not found for this student — accounting must verify it manually and add a note.</span>
                 </div>
@@ -407,7 +407,7 @@ function ClearanceDrawer({ clearance, campusName, currentUser, openCaseCount = 0
                   onUpdate()
                   addToast('Accounting status refreshed.', 'success')
                 }}
-                className="mt-2 flex items-center gap-1.5 text-xs text-[var(--color-info)] hover:underline"
+                className="mt-2 flex items-center gap-1.5 text-xs text-[var(--color-info-text)] hover:underline"
               >
                 <RefreshCw size={11} /> Re-check accounting status
               </button>
@@ -432,7 +432,7 @@ function ClearanceDrawer({ clearance, campusName, currentUser, openCaseCount = 0
 
             {notes.length > 0 && (
               <div className="flex items-start gap-2 p-3 rounded-xl bg-[var(--color-warning-light)] border border-[var(--color-warning-border)] text-xs text-[var(--color-text-secondary)]">
-                <AlertCircle size={13} className="text-[var(--color-warning)] shrink-0 mt-0.5" />
+                <AlertCircle size={13} className="text-[var(--color-warning-text)] shrink-0 mt-0.5" />
                 <ul className="space-y-0.5">
                   {notes.map((w, i) => <li key={`${w.code}-${i}`}>{w.message}</li>)}
                 </ul>
@@ -471,10 +471,10 @@ function ClearanceDrawer({ clearance, campusName, currentUser, openCaseCount = 0
                         : 'bg-[var(--color-bg-page)] border-[var(--color-border)]'}`}>
                       <div className="flex items-center gap-3">
                         <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0
-                          ${done ? 'bg-[var(--color-success)] text-[var(--color-success-contrast)]' : 'bg-[var(--color-bg-subtle)] text-[var(--color-text-muted)]'}`}>
+                          ${done ? 'bg-[var(--color-success-solid)] text-[var(--color-success-contrast)]' : 'bg-[var(--color-bg-subtle)] text-[var(--color-text-muted)]'}`}>
                           <Icon size={15} />
                         </div>
-                        <p className={`flex-1 text-sm font-semibold ${done ? 'text-[var(--color-success)]' : 'text-[var(--color-text-primary)]'}`}>
+                        <p className={`flex-1 text-sm font-semibold ${done ? 'text-[var(--color-success-text)]' : 'text-[var(--color-text-primary)]'}`}>
                           {g.label}
                         </p>
                         <span className="text-xs font-bold tabular-nums text-[var(--color-text-secondary)]">
@@ -521,9 +521,9 @@ function ClearanceDrawer({ clearance, campusName, currentUser, openCaseCount = 0
             {/* Fully cleared banner */}
             {clearance.isFullyCleared && (
               <div className="flex items-center gap-3 p-4 rounded-xl bg-[var(--color-success-light)] border border-[var(--color-success-border)]">
-                <ShieldCheck size={20} className="text-[var(--color-success)] shrink-0" />
+                <ShieldCheck size={20} className="text-[var(--color-success-text)] shrink-0" />
                 <div>
-                  <p className="text-sm font-bold text-[var(--color-success)]">Fully Cleared</p>
+                  <p className="text-sm font-bold text-[var(--color-success-text)]">Fully Cleared</p>
                   <p className="text-xs text-[var(--color-text-muted)] mt-0.5">
                     All sign-offs complete on {fmtDate(clearance.completedAt)}.
                     Registrar may now release requested credentials.
@@ -674,7 +674,7 @@ function StatsBar({ clearances, needsMe, showMine }) {
 
   const stats = [
     { label: 'Total',    value: total,   color: 'text-[var(--color-text-primary)]' },
-    { label: 'Pending',  value: pending, color: 'text-[var(--color-warning)]' },
+    { label: 'Pending',  value: pending, color: 'text-[var(--color-warning-text)]' },
     ...(showMine ? [{ label: 'Needs My Sign', value: needsMe, color: 'text-[var(--color-primary-readable)]' }] : []),
   ]
 
@@ -869,7 +869,7 @@ function NewClearanceModal({ campusKey: lockedCampusKey, schoolYear: pageSchoolY
             </div>
 
             {/* Accounting note */}
-            <div className="flex items-start gap-2 p-3 rounded-xl bg-[var(--color-info-light)] border border-[var(--color-info-border)] text-xs text-[var(--color-info)]">
+            <div className="flex items-start gap-2 p-3 rounded-xl bg-[var(--color-info-light)] border border-[var(--color-info-border)] text-xs text-[var(--color-info-text)]">
               <Info size={12} className="shrink-0 mt-0.5" />
               Accounting clears automatically when the student has no balance. Otherwise accounting can sign with a note.
               {reasonCfg?.requiresZeroBalance && ` ${reasonCfg.label} needs a zero balance — it cannot be signed while one is owing.`}
@@ -1163,9 +1163,9 @@ export default function Clearance() {
       {/* ── Role notice ───────────────────────────────────────────────────── */}
       {!isSuperAdmin && myLabels.length > 0 && (
         <div className="flex items-start gap-2.5 p-4 rounded-xl bg-[var(--color-info-light)] border border-[var(--color-info-border)]">
-          <Info size={15} className="text-[var(--color-info)] shrink-0 mt-0.5" />
+          <Info size={15} className="text-[var(--color-info-text)] shrink-0 mt-0.5" />
           <div className="text-sm">
-            <span className="font-semibold text-[var(--color-info)]">Your role: </span>
+            <span className="font-semibold text-[var(--color-info-text)]">Your role: </span>
             <span className="text-[var(--color-text-secondary)]">
               You can sign off the <strong>{myLabels.join(', ')}</strong> clearance for each student.
               {restrictToMine && ' You only see the students whose clearance needs your signature, for your own subjects or section.'}
@@ -1178,9 +1178,9 @@ export default function Clearance() {
 
       {myReqs.some(r => r.autoFromPayment) && !isSuperAdmin && (
         <div className="flex items-start gap-2.5 p-4 rounded-xl bg-[var(--color-warning-light)] border border-[var(--color-warning-border)]">
-          <AlertCircle size={15} className="text-[var(--color-warning)] shrink-0 mt-0.5" />
+          <AlertCircle size={15} className="text-[var(--color-warning-text)] shrink-0 mt-0.5" />
           <p className="text-sm text-[var(--color-text-secondary)]">
-            <span className="font-semibold text-[var(--color-warning)]">Accounting note: </span>
+            <span className="font-semibold text-[var(--color-warning-text)]">Accounting note: </span>
             Clearance is auto-granted when the live payment balance is zero. If a student still owes,
             you may sign with a note so they can continue to the next term; the balance stays on record.
             Graduation clearances cannot be signed until the balance is fully paid.

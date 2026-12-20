@@ -79,9 +79,9 @@ const BTN_CLASS = {
 }
 
 const BTN_ACTIVE = {
-  present: 'bg-[var(--color-success)] border-[var(--color-success)] text-[var(--color-text-inverse)]',
+  present: 'bg-[var(--color-success-solid)] border-[var(--color-success-solid)] text-[var(--color-text-inverse)]',
   absent:  'bg-[var(--color-error)] border-[var(--color-error)] text-[var(--color-text-inverse)]',
-  late:    'bg-[var(--color-warning)] border-[var(--color-warning)] text-[var(--color-text-inverse)]',
+  late:    'bg-[var(--color-warning-solid)] border-[var(--color-warning-solid)] text-[var(--color-text-inverse)]',
 }
 
 // Summary-table count columns (label + colour per status), used on phone and desktop.

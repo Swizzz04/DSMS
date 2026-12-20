@@ -150,6 +150,13 @@ button, a, [role="button"] {
   --color-success-hover:    #15803d;
   --color-info-hover:       #1d4ed8;
   --color-warning-hover:    #b45309;
+  /* Solid fills that carry white text (buttons, filled badges). The base success and warning
+     colours are too light for white text (3.3:1 and 3.2:1); these reach 5:1. Keep the base
+     colours for icons, dots, toggles and progress bars. */
+  --color-success-solid:       #15803d;
+  --color-success-solid-hover: #166534;
+  --color-warning-solid:       #b45309;
+  --color-warning-solid-hover: #92400e;
 
   /* ── Modal scrim (dark mode raises it, see .dark) ─────────────── */
   --color-overlay:          rgba(0, 0, 0, 0.5);
@@ -626,11 +633,15 @@ button, a, [role="button"] {
   transform: translateX(-100%);
   opacity: 0;
   pointer-events: none;
+  /* hidden once it has slid out, so Tab and screen readers skip the closed menu */
+  visibility: hidden;
+  transition: transform var(--t-slide), opacity var(--t-slow), visibility 0s linear 0.35s;
 }
 .sidebar-panel.open {
   transform: translateX(0);
   opacity: 1;
   pointer-events: auto;
+  visibility: visible;
 }
 /* Desktop: always visible regardless of open/closed state */
 @media (min-width: 1024px) {
@@ -638,6 +649,7 @@ button, a, [role="button"] {
     transform: translateX(0) !important;
     opacity: 1 !important;
     pointer-events: auto !important;
+    visibility: visible !important;
     position: static !important;
   }
 }
@@ -833,6 +845,15 @@ button:is(.focus\:ring-primary, .focus\:ring-primary\/20):focus:not(:focus-visib
     background-color var(--t-slow);
 }
 .input::placeholder { color: var(--color-text-muted); }
+
+/* Phones: iOS zooms the page when a field's text is under 16px, so fields use 16px there */
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  textarea,
+  .input {
+    font-size: 16px !important;
+  }
+}
 .input:focus {
   border-color: var(--color-border-focus);
   box-shadow: 0 0 0 3px var(--color-secondary-muted);

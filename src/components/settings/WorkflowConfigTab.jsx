@@ -189,7 +189,7 @@ function ActionEditor({ actions = [], steps = [], onChange }) {
             <button
               type="button"
               onClick={() => del(i)}
-              className="p-2 rounded-lg text-[var(--color-error)] hover:bg-[var(--color-error-light)] transition-colors shrink-0"
+              className="p-2 rounded-lg text-[var(--color-error-text)] hover:bg-[var(--color-error-light)] transition-colors shrink-0"
             >
               <Trash2 size={14} />
             </button>
@@ -276,7 +276,7 @@ function ConditionEditor({ conditions = [], onChange }) {
             <button
               type="button"
               onClick={() => del(i)}
-              className="p-2 rounded-lg text-[var(--color-error)] hover:bg-[var(--color-error-light)] transition-colors shrink-0"
+              className="p-2 rounded-lg text-[var(--color-error-text)] hover:bg-[var(--color-error-light)] transition-colors shrink-0"
             >
               <Trash2 size={14} />
             </button>

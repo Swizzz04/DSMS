@@ -453,7 +453,7 @@ function ClearancePanel({ clearanceId }) {
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2 mb-3">
-        <ShieldCheck size={14} className={clearance.isFullyCleared ? 'text-[var(--color-success)]' : 'text-[var(--color-warning)]'} />
+        <ShieldCheck size={14} className={clearance.isFullyCleared ? 'text-[var(--color-success-text)]' : 'text-[var(--color-warning-text)]'} />
         <span className={`text-xs font-semibold ${clearance.isFullyCleared ? 'text-[var(--color-success-text)]' : 'text-[var(--color-warning-text)]'}`}>
           {clearance.isFullyCleared ? 'Fully Cleared ✓' : 'Clearance In Progress'}
         </span>

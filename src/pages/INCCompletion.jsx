@@ -171,7 +171,7 @@ function INCDrawer({ record: initialRecord, currentUser, onUpdate, onClose }) {
             </div>
             <div className="flex items-center gap-2">
               <StatusBadge record={record} />
-              <button onClick={onClose} className="p-2 rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
+              <button aria-label="Close" onClick={onClose} className="p-2 rounded-lg hover:bg-[var(--color-bg-subtle)] transition">
                 <X size={16} className="text-[var(--color-text-muted)]" />
               </button>
             </div>
