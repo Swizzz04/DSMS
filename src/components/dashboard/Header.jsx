@@ -315,8 +315,9 @@ function CampusOption({ label, dotColor, isActive, onClick }) {
       onClick={onClick}
       className="w-full flex items-center gap-3 px-4 py-3 text-sm transition-colors"
       style={{
-        backgroundColor: isActive ? 'var(--color-secondary)' : 'transparent',
-        color:           isActive ? 'var(--color-secondary-contrast)' : 'var(--color-text-secondary)',
+        // Same selected look as every chip, tab and toggle (.is-selected tokens)
+        backgroundColor: isActive ? 'var(--color-selected)' : 'transparent',
+        color:           isActive ? 'var(--color-selected-contrast)' : 'var(--color-text-secondary)',
         fontWeight:      isActive ? 600 : 400,
       }}
       onMouseEnter={e => { if (!isActive) e.currentTarget.style.backgroundColor = 'var(--color-bg-subtle)' }}
@@ -325,7 +326,7 @@ function CampusOption({ label, dotColor, isActive, onClick }) {
       <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: dotColor }} />
       <span className="truncate">{label}</span>
       {isActive && (
-        <span className="ml-auto text-xs" style={{ color: 'var(--color-secondary-contrast)' }}>✓</span>
+        <span className="ml-auto text-xs" style={{ color: 'var(--color-selected-contrast)' }} aria-hidden="true">✓</span>
       )}
     </button>
   )

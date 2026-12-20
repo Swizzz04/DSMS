@@ -86,11 +86,11 @@ function NavBadge({ count }) {
   return (
     <span style={{
       marginLeft:      'auto',
-      minWidth:        18,
-      height:          18,
-      padding:         '0 5px',
+      minWidth:        20,
+      height:          20,
+      padding:         '0 6px',
       borderRadius:    999,
-      fontSize:        10,
+      fontSize:        11,
       fontWeight:      700,
       display:         'flex',
       alignItems:      'center',
@@ -297,7 +297,7 @@ export default function Sidebar({ isOpen, toggleSidebar }) {
                 ALMIRENE
               </div>
               <div style={{
-                fontSize:      '0.62rem',
+                fontSize:      '0.6875rem',   // 11px minimum
                 color:         'var(--color-text-muted)',
                 letterSpacing: '0.03em',
                 lineHeight:    1.3,
@@ -344,7 +344,7 @@ export default function Sidebar({ isOpen, toggleSidebar }) {
               return (
                 <div key={`div-${idx}`} style={{
                   padding:       '0.85rem 0.75rem 0.35rem',
-                  fontSize:      '0.58rem',
+                  fontSize:      '0.6875rem',   // 11px minimum
                   fontWeight:    700,
                   letterSpacing: '0.14em',
                   textTransform: 'uppercase',
@@ -434,7 +434,7 @@ export default function Sidebar({ isOpen, toggleSidebar }) {
           borderTop:     '1px solid var(--color-border)',
           flexShrink:    0,
           textAlign:     'center',
-          fontSize:      '0.62rem',
+          fontSize:      '0.6875rem',   // 11px minimum
           color:         'var(--color-text-muted)',
           letterSpacing: '0.04em',
         }}>
